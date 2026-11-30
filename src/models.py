@@ -6,7 +6,14 @@
 # under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
 # CONDITIONS OF ANY KIND, either express or implied. See the License for the
 # specific language governing permissions and limitations under the License.
-from pydantic import ConfigDict
+from typing import Any
+
+from pydantic import (
+    ConfigDict,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 from soar_sdk.action_results import ActionOutput
 
 
@@ -18,3 +25,27 @@ class APIResponse(ActionOutput):
     # Numeric identifiers can appear in fields historically declared as strings;
     # Pydantic coercion preserves that contract without custom schema generation.
     model_config = ConfigDict(extra="allow", coerce_numbers_to_str=True)
+
+
+class SparseAPIResponse(APIResponse):
+    """Preserve omitted vendor fields in selected endpoint response contracts."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _apply_optional_defaults(cls, values: Any) -> Any:
+        # ActionOutput normally inserts every omitted optional field as None.
+        # These API responses need to retain the vendor's sparse field presence.
+        return values
+
+    @model_serializer(mode="wrap")
+    def serialize_sparse_response(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        serialized = handler(self)
+        allowed = set(self.model_extra or {})
+        for name in self.model_fields_set:
+            field = type(self).model_fields.get(name)
+            allowed.add(
+                field.serialization_alias or field.alias or name if field else name
+            )
+        return {key: value for key, value in serialized.items() if key in allowed}

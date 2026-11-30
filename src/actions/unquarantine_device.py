@@ -13,11 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client
-from ..helpers import isolation
+from ..helpers import failed_action_result, isolation
 from ..models import APIResponse
 
 
@@ -51,8 +52,8 @@ class UnquarantineDeviceOutputMetadata(APIResponse):
 
 
 class UnquarantineDeviceOutput(APIResponse):
-    data: UnquarantineDeviceOutputData | None = None
     version: str | None = OutputField(column_name="Version")
+    data: UnquarantineDeviceOutputData | None = None
     metadata: UnquarantineDeviceOutputMetadata | None = None
 
 
@@ -60,7 +61,10 @@ def unquarantine_device(
     params: UnquarantineDeviceParams, soar: SOARClient, asset: Asset
 ) -> UnquarantineDeviceOutput:
     """Stop endpoint isolation."""
-    with get_client(asset) as client:
-        response = isolation(client, params.connector_guid, start=False)
+    try:
+        with get_client(asset) as client:
+            response = isolation(client, params.connector_guid, start=False)
+    except ActionFailure as exc:
+        return failed_action_result(params, str(exc), error=exc)
     soar.set_message(f"Success: stop quarantine on {params.connector_guid}")
     return UnquarantineDeviceOutput.model_validate(response)

@@ -124,3 +124,26 @@ def test_invalid_base_url_is_rejected(asset, url):
     asset.base_url = url
     with pytest.raises(ActionFailure):
         get_client(asset)
+
+
+def test_named_actions_follow_redirects_and_strip_auth_across_origins(
+    mock_api, run_action
+):
+    def handler(request):
+        if request.url.host == "api.amp.cisco.com":
+            return httpx.Response(
+                302, headers={"Location": "https://redirect.example/v1/computers"}
+            )
+        assert "Authorization" not in request.headers
+        return httpx.Response(200, json=page([]))
+
+    requests, options = mock_api(handler)
+    result = run_action("list_endpoints")
+
+    assert result.get_status(), result.get_message()
+    assert result.get_summary() == {"total_endpoints": 0}
+    assert len(requests) == 2
+    assert requests[0].headers["Authorization"].startswith("Basic ")
+    assert "Authorization" not in requests[1].headers
+    assert options[-1]["timeout"] == 60
+    assert options[-1]["follow_redirects"] is True

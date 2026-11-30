@@ -42,10 +42,11 @@ class GetDeviceTrajectoryParams(Params):
         description="Return events from a number of days back", default=None
     )
     executed_only: bool | None = Param(
-        description="Only retrieve events where the file has been executed",
-        default=True,
+        description="Legacy input; does not filter the returned events", default=True
     )
-    limit: int | None = Param(description="Limit number of results", default=None)
+    limit: int | None = Param(
+        description="API page size; all available pages are returned", default=None
+    )
 
 
 # Contract correction: scalar IP/group/technique array paths are inapplicable;
@@ -261,20 +262,18 @@ class GetDeviceTrajectoryOutputEventVulnerability(APIResponse):
 
 
 class GetDeviceTrajectoryOutputEvent(APIResponse):
+    id: int | None = OutputField(example_values=[6812581201115613122], column_name="ID")
+    severity: str | None = OutputField(column_name="Severity")
+    detection_id: str | None = OutputField(column_name="Detection ID")
+    event_type: str | None = OutputField(column_name="Event Type")
+    date: str | None = OutputField(
+        example_values=["2020-04-22T18:49:34+00:00"], column_name="Date"
+    )
     file: GetDeviceTrajectoryOutputEventFile | None = None
     scan: GetDeviceTrajectoryOutputEventScan | None = None
     cloud_ioc: GetDeviceTrajectoryOutputEventCloudIoc | None = None
     command_line: GetDeviceTrajectoryOutputEventCommandLine | None = None
-    date: str | None = OutputField(
-        example_values=["2020-04-22T18:49:34+00:00"], column_name="Date"
-    )
     detection: str | None = OutputField(example_values=["W32.6A37D750F0-100.SBX.TG"])
-    id: str | None = OutputField(
-        example_values=["6812581201115613122"], column_name="ID"
-    )
-    severity: str | None = OutputField(column_name="Severity")
-    detection_id: str | None = OutputField(column_name="Detection ID")
-    event_type: str | None = OutputField(column_name="Event Type")
     event_type_id: int | None = OutputField(example_values=[553648155])
     group_guids: list[str] | None = OutputField(
         example_values=["a0841d16-1b37-4eac-9154-8ed475534f9e"]
@@ -341,12 +340,15 @@ def get_device_trajectory(
         events = []
         for event in response["events"]:
             try:
-                date = datetime.fromisoformat(event["date"].replace("Z", "+00:00"))
+                date_value = event.get("date")
+                if not isinstance(date_value, str):
+                    raise ValueError("Event date is missing or is not a string")
+                date = datetime.fromisoformat(date_value.replace("Z", "+00:00"))
                 if date.tzinfo is None:
                     date = date.replace(tzinfo=UTC)
-            except (ValueError, TypeError, KeyError) as exc:
+            except (ValueError, TypeError, AttributeError) as exc:
                 raise ActionFailure(
-                    "Invalid event date returned by Secure Endpoint"
+                    "Invalid or missing event date returned by Secure Endpoint"
                 ) from exc
             if (now - date).days <= params.days_back:
                 events.append(event)

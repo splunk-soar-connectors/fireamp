@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from soar_sdk.action_results import ActionOutput
 from soar_sdk.cli.manifests.processors import ManifestProcessor
-from soar_sdk.params import MakeRequestParams
+from soar_sdk.params import MakeRequestParams, Params
 
 from src.app import app
 
@@ -109,13 +109,6 @@ def test_legacy_input_and_output_recommendation_contracts(manifest, identifier):
             assert current["parameters"][name].get(field, default) == old.get(
                 field, default
             ), (name, field)
-    input_columns = {
-        "hunt_file": {"hash": "SHA256 Hash"},
-        "hunt_url": {"url": "URL"},
-        "remove_listitem": {"hash": "File Hash"},
-    }
-    for name, column_name in input_columns.get(identifier, {}).items():
-        assert current["parameters"][name].get("column_name") == column_name
     outputs = {field["data_path"]: field for field in current["output"]}
     missing = set(previous["outputs"]) - set(outputs)
     # Array element paths replace the old scalar declaration for actual API arrays.
@@ -130,35 +123,121 @@ def test_legacy_input_and_output_recommendation_contracts(manifest, identifier):
         expected = (
             "boolean"
             if identifier == "quarantine_device" and path.endswith("data.available")
+            else "numeric"
+            if identifier == "get_device_trajectory" and path.endswith("events.*.id")
             else old["data_type"]
         )
         assert outputs[path]["data_type"] == expected, path
         assert outputs[path].get("contains", []) == old.get("contains", []), path
-    expected_columns = {
+
+
+def test_action_help_describes_actual_pagination_and_hash_behavior(manifest):
+    actions = {action["identifier"]: action for action in manifest["actions"]}
+    assert "Remove one SHA-256 file hash" in actions["disallow_hash"]["description"]
+    trajectory = actions["get_device_trajectory"]["parameters"]
+    events = actions["get_device_events"]["parameters"]
+    assert "does not filter" in trajectory["executed_only"]["description"]
+    assert "page size" in trajectory["limit"]["description"]
+    assert "all available pages" in trajectory["limit"]["description"]
+    assert "page size" in events["limit"]["description"]
+    assert "all available pages" in events["limit"]["description"]
+    make_request = " ".join(actions["make_request"]["description"].split())
+    assert "status_code" in make_request
+    assert "JSON, text" in make_request
+
+
+@pytest.mark.parametrize(
+    ("identifier", "expected_columns"),
+    [
         (
-            "change_policy",
-            "action_result.summary.policy_changed",
-        ): "Group Policy Changed",
-        ("change_policy", "action_result.summary.policy_guid"): "Group Policy GUID",
-        ("allow_hash", "action_result.summary.file_added_to_list"): "File Hash Added",
-        ("block_hash", "action_result.summary.file_added_to_list"): "File Hash Added",
+            "hunt_file",
+            [
+                "SHA256 Hash",
+                "Active",
+                "Connector GUID",
+                "File Execution Details",
+                "Host Name",
+            ],
+        ),
+        ("hunt_url", ["URL", "Active", "Connector GUID", "Host Name"]),
+        ("remove_listitem", ["File Hash", "File Deleted"]),
+        ("allow_hash", ["File List Link", "Hash", "File Hash Added"]),
+        ("block_hash", ["File List Link", "Hash", "File Hash Added"]),
+        ("disallow_hash", ["Hash", "File Hash Removed"]),
+        ("unblock_hash", ["Hash", "File Hash Removed"]),
+        ("change_policy", ["Group Policy GUID", "Group Policy Changed"]),
         (
-            "unblock_hash",
-            "action_result.summary.file_removed_from_list",
-        ): "File Hash Removed",
+            "unquarantine_device",
+            ["Connector GUID", "Version", "Isolated By", "Device Status"],
+        ),
         (
-            "disallow_hash",
-            "action_result.summary.file_removed_from_list",
-        ): "File Hash Removed",
-    }
-    for (action_id, path), column_name in expected_columns.items():
-        if action_id == identifier:
-            assert outputs[path].get("column_name") == column_name
+            "quarantine_device",
+            ["Connector GUID", "Isolated By", "Version", "Status"],
+        ),
+        (
+            "get_device_events",
+            [
+                "Event Type",
+                "Hostname",
+                "ID",
+                "Connector GUID",
+                "Detection",
+                "Detection ID",
+            ],
+        ),
+        (
+            "get_device_trajectory",
+            ["ID", "Severity", "Detection ID", "Event Type", "Date"],
+        ),
+    ],
+)
+def test_action_table_columns_are_unique_and_in_legacy_order(
+    manifest, identifier, expected_columns
+):
+    action = next(
+        action for action in manifest["actions"] if action["identifier"] == identifier
+    )
+    columns = sorted(
+        (field["column_order"], field["column_name"])
+        for field in action["output"]
+        if "column_name" in field
+    )
+    assert [name for _, name in columns] == expected_columns
+
+
+@pytest.mark.parametrize(
+    ("identifier", "parameter", "column_name"),
+    [("hunt_file", "hash", "SHA256 Hash"), ("hunt_url", "url", "URL")],
+)
+def test_hunt_query_table_column_uses_input_for_empty_results(
+    manifest, identifier, parameter, column_name
+):
+    action = next(
+        action for action in manifest["actions"] if action["identifier"] == identifier
+    )
+    columns = [
+        field for field in action["output"] if field.get("column_name") == column_name
+    ]
+    assert len(columns) == 1
+    assert columns[0]["data_path"] == f"action_result.parameter.{parameter}"
+    assert columns[0]["column_order"] == 0
+
+
+def test_actions_use_standard_sdk_parameter_schema_generation():
+    for identifier in ("hunt_file", "hunt_url", "remove_listitem"):
+        assert (
+            app.get_actions()[identifier].params_class._to_json_schema.__func__
+            is Params._to_json_schema.__func__
+        )
 
 
 def test_output_models_use_standard_sdk_schema_generation():
     for action in app.get_actions().values():
         assert issubclass(action.meta.output, ActionOutput)
+        # Quarantine keeps the legacy interleaving of a root field and nested
+        # isolation fields; the default SDK traversal groups nested fields.
+        if action.meta.identifier == "quarantine_device":
+            continue
         assert (
             action.meta.output._to_json_schema.__func__
             is ActionOutput._to_json_schema.__func__

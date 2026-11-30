@@ -20,7 +20,12 @@ from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import MakeRequestParams
 
 from ..asset import Asset
-from ..client import DEFAULT_TIMEOUT, get_client, relative_endpoint, send_request
+from ..client import (
+    MAKE_REQUEST_DEFAULT_TIMEOUT,
+    get_client,
+    relative_endpoint,
+    send_request,
+)
 
 
 def _headers(value: str | None) -> httpx.Headers:
@@ -65,10 +70,17 @@ def _query(endpoint: str, value: str | None) -> str:
 
 
 def make_request(params: MakeRequestParams, asset: Asset) -> MakeRequestOutput:
-    """Call a Secure Endpoint API path using the asset's credentials."""
+    """Call Secure Endpoint and return its HTTP status and raw response body.
+
+    HTTP 4xx and 5xx responses are returned as data; check ``status_code`` to
+    determine whether the API operation succeeded. The body may contain JSON,
+    text, or another format selected by the response Content-Type.
+    """
     endpoint = _query(relative_endpoint(params.endpoint), params.query_parameters)
     headers = _headers(params.headers)
-    timeout = params.timeout if params.timeout is not None else DEFAULT_TIMEOUT
+    timeout = (
+        params.timeout if params.timeout is not None else MAKE_REQUEST_DEFAULT_TIMEOUT
+    )
     if timeout <= 0:
         raise ActionFailure("Timeout must be a positive number of seconds")
     method = params.http_method.upper()
@@ -83,7 +95,12 @@ def make_request(params: MakeRequestParams, asset: Asset) -> MakeRequestOutput:
             except ValueError as exc:
                 raise ActionFailure("Invalid JSON body") from exc
         body["content"] = params.body
-    with get_client(asset, verify=params.verify_ssl, timeout=timeout) as client:
+    with get_client(
+        asset,
+        verify=params.verify_ssl,
+        timeout=timeout,
+        follow_redirects=False,
+    ) as client:
         response = send_request(
             client, endpoint, method=method, headers=headers, **body
         )

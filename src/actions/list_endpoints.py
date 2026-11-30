@@ -17,7 +17,7 @@ from soar_sdk.params import Params
 
 from ..asset import Asset
 from ..client import get_client, paginate
-from ..models import APIResponse
+from ..models import SparseAPIResponse
 
 
 class ListEndpointsParams(Params):
@@ -28,12 +28,12 @@ class ListEndpointsParams(Params):
 # Secure Endpoint returns arrays, represented by standard SDK list fields.
 
 
-class ListEndpointsOutputDataIsolation(APIResponse):
+class ListEndpointsOutputDataIsolation(SparseAPIResponse):
     available: bool | None = OutputField(example_values=[False])
     status: str | None = OutputField(example_values=["not_isolated"])
 
 
-class ListEndpointsOutputDataLink(APIResponse):
+class ListEndpointsOutputDataLink(SparseAPIResponse):
     computer: str | None = None
     group: str | None = OutputField(cef_types=["url"])
     trajectory: str | None = OutputField(
@@ -43,21 +43,21 @@ class ListEndpointsOutputDataLink(APIResponse):
     )
 
 
-class ListEndpointsOutputDataNetworkAddress(APIResponse):
+class ListEndpointsOutputDataNetworkAddress(SparseAPIResponse):
     ip: str | None = OutputField(cef_types=["ip"], column_name="IP")
     mac: str | None = OutputField(cef_types=["mac address"])
 
 
-class ListEndpointsOutputDataOrbital(APIResponse):
+class ListEndpointsOutputDataOrbital(SparseAPIResponse):
     status: str | None = OutputField(example_values=["not_enabled"])
 
 
-class ListEndpointsOutputDataPolicy(APIResponse):
+class ListEndpointsOutputDataPolicy(SparseAPIResponse):
     guid: str | None = None
     name: str | None = None
 
 
-class ListEndpointsOutputData(APIResponse):
+class ListEndpointsOutputData(SparseAPIResponse):
     active: bool | None = OutputField(column_name="Active")
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"
@@ -82,23 +82,23 @@ class ListEndpointsOutputData(APIResponse):
     windows_processor_id: str | None = OutputField(example_values=["8e03697a1d25bf4"])
 
 
-class ListEndpointsOutputMetadataLink(APIResponse):
+class ListEndpointsOutputMetadataLink(SparseAPIResponse):
     self: str | None = None
 
 
-class ListEndpointsOutputMetadataResult(APIResponse):
+class ListEndpointsOutputMetadataResult(SparseAPIResponse):
     current_item_count: int | None = None
     index: int | None = None
     items_per_page: int | None = None
     total: int | None = None
 
 
-class ListEndpointsOutputMetadata(APIResponse):
+class ListEndpointsOutputMetadata(SparseAPIResponse):
     links: ListEndpointsOutputMetadataLink | None = None
     results: ListEndpointsOutputMetadataResult | None = None
 
 
-class ListEndpointsOutput(APIResponse):
+class ListEndpointsOutput(SparseAPIResponse):
     data: list[ListEndpointsOutputData] | None = None
     metadata: ListEndpointsOutputMetadata | None = None
     version: str | None = None

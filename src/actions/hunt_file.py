@@ -13,20 +13,20 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
-from soar_sdk.params import Param
+from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client
 from ..helpers import hunt
 from ..models import APIResponse
-from ..params import FireAMPParams
 
 
-class HuntFileParams(FireAMPParams):
+class HuntFileParams(Params):
     hash: str = Param(
         description="SHA256 of file to hunt",
         primary=True,
         cef_types=["hash", "sha256"],
+        # Keep the searched value visible even when the API returns no devices.
         column_name="SHA256 Hash",
     )
     check_execution: bool | None = Param(
@@ -52,6 +52,7 @@ class HuntFileOutputDataLink(APIResponse):
 
 
 class HuntFileOutputData(APIResponse):
+    hash: str | None = OutputField(cef_types=["hash", "sha256"])
     active: bool | None = OutputField(column_name="Active")
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"

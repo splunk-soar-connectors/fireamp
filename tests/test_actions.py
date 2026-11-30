@@ -212,6 +212,8 @@ def test_registered_action_executes_and_emits_typed_data(
     assert result.get_status(), result.get_message()
     assert result.get_data()
     assert result.get_summary() == summary
+    if identifier == "remove_listitem":
+        assert result.get_data()[0]["hash"] == params["hash"]
     assert len(requests) == 1
     assert requests[0].method == method
     assert requests[0].url.path == path
@@ -228,6 +230,52 @@ def test_registered_action_executes_and_emits_typed_data(
             "name[]": "policy",
             "product[]": "windows",
         }
+
+
+@pytest.mark.parametrize(
+    ("identifier", "parameters"),
+    [("hunt_file", {"hash": HASH}), ("hunt_url", {"url": "https://example.com"})],
+)
+def test_hunt_with_no_devices_preserves_query_without_inventing_devices(
+    mock_api, run_action, identifier, parameters
+):
+    requests, _ = mock_api(lambda request: httpx.Response(200, json=page([])))
+    result = run_action(identifier, **parameters)
+
+    assert result.get_status(), result.get_message()
+    assert result.get_summary() == {"device_count": 0}
+    assert result.get_data()[0]["data"] == []
+    assert all(result.get_param()[key] == value for key, value in parameters.items())
+    assert len(requests) == 1
+    assert requests[0].url.path == "/v1/computers/activity"
+    assert requests[0].url.params["q"] == next(iter(parameters.values()))
+
+
+@pytest.mark.parametrize(
+    ("identifier", "parameters", "vendor_value", "field"),
+    [
+        ("hunt_file", {"hash": HASH}, "b" * 64, "hash"),
+        (
+            "hunt_url",
+            {"url": "https://query.example/"},
+            "https://vendor.example/",
+            "url",
+        ),
+    ],
+)
+def test_hunt_preserves_vendor_values_when_they_differ_from_query(
+    mock_api, run_action, identifier, parameters, vendor_value, field
+):
+    mock_api(
+        lambda request: httpx.Response(
+            200,
+            json=page([{"connector_guid": GUID, field: vendor_value}]),
+        )
+    )
+    result = run_action(identifier, **parameters)
+
+    assert result.get_status(), result.get_message()
+    assert result.get_data()[0]["data"][0][field] == vendor_value
 
 
 def test_list_filelists_preserves_partial_results_when_second_endpoint_fails(
@@ -254,6 +302,28 @@ def test_list_filelists_preserves_partial_results_when_second_endpoint_fails(
         "/v1/file_lists/application_blocking",
         "/v1/file_lists/simple_custom_detections",
     ]
+
+
+def test_list_filelists_preserves_rows_when_second_category_is_malformed(
+    mock_api, run_action
+):
+    def handler(request):
+        if request.url.path.endswith("application_blocking"):
+            return httpx.Response(
+                200,
+                json=page(
+                    [{"guid": GUID, "name": "Blocking", "type": "application_blocking"}]
+                ),
+            )
+        return httpx.Response(200, json=page([{"links": "not-an-object"}]))
+
+    mock_api(handler)
+    result = run_action("list_filelists")
+
+    assert not result.get_status()
+    assert "invalid file list response" in result.get_message().lower()
+    assert [row["guid"] for row in result.get_data()] == [GUID]
+    assert result.get_summary() == {"total_lists": 1}
 
 
 def test_lists_are_flat_rows_across_both_file_list_types(mock_api, run_action):
@@ -351,6 +421,59 @@ def test_find_device_by_user_preserves_top_level_metadata(mock_api, run_action):
     assert data["data"][0]["internal_ips"] == ["192.0.2.1"]
 
 
+@pytest.mark.parametrize(
+    ("identifier", "response", "data_path"),
+    [
+        ("list_endpoints", page([{"connector_guid": GUID, "active": True}]), "data"),
+        (
+            "get_device_info",
+            {"data": {"connector_guid": GUID, "active": True}},
+            "data",
+        ),
+    ],
+)
+def test_endpoint_output_preserves_sparse_vendor_fields(
+    mock_api, run_action, identifier, response, data_path
+):
+    mock_api(lambda request: httpx.Response(200, json=response))
+    parameters = {"connector_guid": GUID} if identifier == "get_device_info" else {}
+
+    result = run_action(identifier, **parameters)
+
+    assert result.get_status(), result.get_message()
+    endpoint = result.get_data()[0][data_path]
+    if isinstance(endpoint, list):
+        endpoint = endpoint[0]
+    assert endpoint == {"connector_guid": GUID, "active": True}
+
+
+def test_find_device_preserves_null_user_detail_row(mock_api, run_action):
+    def handler(request):
+        if request.url.path.endswith("user_activity"):
+            return httpx.Response(
+                200,
+                json=page([{"connector_guid": GUID}, {"connector_guid": OTHER_GUID}]),
+            )
+        if request.url.path.endswith(GUID):
+            return httpx.Response(200, json={"data": {"hostname": "user-host"}})
+        return httpx.Response(200, json={})
+
+    mock_api(handler)
+    result = run_action("find_device", user="analyst")
+
+    assert result.get_status(), result.get_message()
+    assert result.get_data()[0]["data"] == [{"hostname": "user-host"}, None]
+
+
+def test_trajectory_preserves_numeric_event_id(mock_api, run_action):
+    mock_api(lambda request: httpx.Response(200, json=page({"events": [{"id": 123}]})))
+
+    result = run_action("get_device_trajectory", connector_guid=GUID)
+
+    assert result.get_status(), result.get_message()
+    assert result.get_data()[0]["events"][0]["id"] == 123
+
+
 def test_empty_user_search(mock_api, run_action):
     mock_api(lambda request: httpx.Response(200, json=page([])))
     result = run_action("find_device", user="nobody")
@@ -400,6 +523,36 @@ def test_change_policy_resolves_exact_names_across_pages(mock_api, run_action):
     assert requests[-1].url.path == f"/v1/groups/{GUID}"
 
 
+def test_change_policy_rejects_invalid_policy_guid_before_group_lookup(
+    mock_api, run_action
+):
+    requests, _ = mock_api(lambda request: pytest.fail("Unexpected API request"))
+
+    result = run_action("change_policy", group_name="prod", policy_guid="not-a-guid")
+
+    assert not result.get_status()
+    assert "policy_guid" in result.get_message()
+    assert requests == []
+
+
+@pytest.mark.parametrize(
+    "identifier", ["add_listitem", "remove_listitem", "find_listitem"]
+)
+def test_listitem_actions_fail_on_vendor_error_envelope(
+    mock_api, run_action, identifier
+):
+    mock_api(
+        lambda request: httpx.Response(
+            200, json={"errors": [{"details": ["item operation rejected"]}]}
+        )
+    )
+
+    result = run_action(identifier, file_list_guid=GUID, hash=HASH)
+
+    assert not result.get_status()
+    assert "item operation rejected" in result.get_message()
+
+
 def test_ambiguous_exact_name_cannot_change_group(mock_api, run_action):
     requests, _ = mock_api(
         lambda request: httpx.Response(
@@ -428,6 +581,48 @@ def test_file_list_lookup_is_case_insensitive(mock_api, run_action):
     )
     assert result.get_status(), result.get_message()
     assert requests[-1].url.path == f"/v1/file_lists/{GUID}/files/{HASH}"
+
+
+@pytest.mark.parametrize(
+    ("identifier", "parameters"),
+    [
+        (
+            "find_listitem",
+            {"hash": HASH, "name": "duplicate", "type": "simple_custom_detections"},
+        ),
+        ("get_filelist", {"name": "duplicate", "type": "simple_custom_detections"}),
+        (
+            "add_listitem",
+            {"hash": HASH, "name": "duplicate", "type": "simple_custom_detections"},
+        ),
+        (
+            "remove_listitem",
+            {"hash": HASH, "name": "duplicate", "type": "simple_custom_detections"},
+        ),
+    ],
+)
+def test_ambiguous_file_list_name_fails_before_item_operation(
+    mock_api, run_action, identifier, parameters
+):
+    requests, _ = mock_api(
+        lambda request: httpx.Response(
+            200,
+            json=page(
+                [
+                    {"name": "Duplicate", "guid": GUID},
+                    {"name": "duplicate", "guid": OTHER_GUID},
+                ]
+            ),
+        )
+    )
+
+    result = run_action(identifier, **parameters)
+
+    assert not result.get_status()
+    assert "Multiple file lists matched name" in result.get_message()
+    assert "provide the file_list_guid" in result.get_message()
+    assert len(requests) == 1
+    assert requests[0].url.path == "/v1/file_lists/simple_custom_detections"
 
 
 def test_hunt_file_execution_uses_all_trajectory_pages(mock_api, run_action):
@@ -484,6 +679,53 @@ def test_hunt_file_execution_failure_remains_per_device(mock_api, run_action):
     assert "denied" in details["message"]
 
 
+def test_hunt_file_keeps_rows_when_execution_data_is_incomplete(mock_api, run_action):
+    def handler(request):
+        if request.url.path.endswith("activity"):
+            return httpx.Response(
+                200,
+                json=page(
+                    [
+                        {"hostname": "missing-guid"},
+                        {"connector_guid": GUID, "hostname": "incomplete-event"},
+                    ]
+                ),
+            )
+        return httpx.Response(
+            200,
+            json=page(
+                {
+                    "events": [
+                        {"event_type": "Created"},
+                        {"event_type": "Executed by", "file": None},
+                        {
+                            "event_type": "Executed by",
+                            "file": {
+                                "identity": {"sha256": HASH},
+                                "file_name": "malware.exe",
+                                "file_path": "C:/malware.exe",
+                            },
+                        },
+                    ]
+                }
+            ),
+        )
+
+    mock_api(handler)
+    result = run_action("hunt_file", hash=HASH, check_execution=True)
+
+    assert result.get_status(), result.get_message()
+    rows = result.get_data()[0]["data"]
+    assert len(rows) == 2
+    assert "missing connector_guid" in rows[0]["file_execution_details"]["message"]
+    assert rows[1]["file_execution_details"] == {
+        "executed": True,
+        "file_name": "malware.exe",
+        "file_path": "C:/malware.exe",
+        "message": "File executed",
+    }
+
+
 def test_trajectory_age_filter_and_count(mock_api, run_action):
     now = datetime.now(UTC)
     events = [
@@ -497,6 +739,27 @@ def test_trajectory_age_filter_and_count(mock_api, run_action):
     assert result.get_status(), result.get_message()
     assert len(result.get_data()[0]["events"]) == 1
     assert result.get_summary() == {"total_trajectories": 1}
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"event_type": "Created"},
+        {"event_type": "Created", "date": None},
+        {"event_type": "Created", "date": 123},
+        {"event_type": "Created", "date": "not-a-date"},
+    ],
+)
+def test_trajectory_age_filter_reports_invalid_dates_without_traceback(
+    mock_api, run_action, event
+):
+    mock_api(lambda request: httpx.Response(200, json=page({"events": [event]})))
+
+    result = run_action("get_device_trajectory", connector_guid=GUID, days_back=1)
+
+    assert not result.get_status()
+    assert "Invalid or missing event date" in result.get_message()
+    assert "Traceback" not in result.get_message()
 
 
 def test_connectivity_uses_version_endpoint(mock_api, asset):
@@ -516,6 +779,6 @@ def test_vendor_event_extensions_survive_typed_output(mock_api, run_action):
     result = run_action("get_device_trajectory", connector_guid=GUID)
     assert result.get_status(), result.get_message()
     output = result.get_data()[0]["events"][0]
-    assert output["id"] == "42"
+    assert output["id"] == 42
     assert output["future_event_payload"] == {"value": [1, 2]}
     assert output["command_line"]["environment"]["CUSTOM_ENV"] == "value"

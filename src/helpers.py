@@ -15,10 +15,63 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from soar_sdk.action_results import ActionOutput, ActionResult
 from soar_sdk.exceptions import ActionFailure
+from soar_sdk.params import Params
 
-from .client import paginate, request_json
-from .security import canonical_uuid4, unique_exact_guid
+from .client import APIActionFailure, paginate, request_json
+
+
+def failed_action_result(
+    params: Params,
+    message: str,
+    *,
+    summary: ActionOutput | None = None,
+    data: dict[str, Any] | None = None,
+    error: ActionFailure | None = None,
+) -> ActionResult:
+    """Preserve legacy context on selected SDK failures.
+
+    The SDK's ActionFailure adapter creates a fresh result without parameters,
+    summary, or partial response data, so these paths return an explicit
+    ActionResult to retain that context.
+    """
+    result = ActionResult(status=False, message=message, param=params.model_dump())
+    if summary is not None:
+        result.set_summary(summary.model_dump(by_alias=True))
+    if data is None and error is not None:
+        response = getattr(error, "response_data", None)
+        data = response if isinstance(response, dict) else {"error": message}
+    if data is not None:
+        result.add_data(data)
+    return result
+
+
+def canonical_uuid4(value, parameter_name):
+    """Return a canonical UUID4 string or raise a parameter-specific error."""
+    try:
+        parsed = UUID(str(value))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError(f"Parameter {parameter_name} failed validation") from exc
+    if parsed.version != 4 or str(parsed) != str(value).casefold():
+        raise ValueError(f"Parameter {parameter_name} failed validation")
+    return str(parsed)
+
+
+def unique_exact_guid(items, requested_name, resource_name):
+    """Resolve exactly one case-sensitive resource name to its GUID."""
+    matches = [
+        item.get("guid")
+        for item in items
+        if item.get("name") == requested_name and item.get("guid")
+    ]
+    if not matches:
+        raise ValueError(f"Unable to find specified {resource_name}")
+    if len(matches) > 1:
+        raise ValueError(
+            f"More than one {resource_name} exactly matched the requested name"
+        )
+    return matches[0]
 
 
 def guid(value: str, parameter: str, *, canonical: bool = False) -> str:
@@ -86,7 +139,13 @@ def file_list_guid(
     ]
     if not matches:
         raise ActionFailure(f"File list ({name}) not found")
-    return str(matches[0])
+    unique_matches = list(dict.fromkeys(matches))
+    if len(unique_matches) > 1:
+        raise ActionFailure(
+            f"Multiple file lists matched name ({name}) for type ({list_type}); "
+            "provide the file_list_guid instead"
+        )
+    return str(unique_matches[0])
 
 
 def hunt(
@@ -102,10 +161,17 @@ def hunt(
                 "message": "File not executed",
             }
             computer["file_execution_details"] = details
+            connector = computer.get("connector_guid")
+            if not connector:
+                details["message"] = (
+                    "Unable to retrieve execution details. Details - "
+                    "activity response is missing connector_guid"
+                )
+                continue
             try:
                 trajectory = paginate(
                     client,
-                    f"/v1/computers/{computer['connector_guid']}/trajectory",
+                    f"/v1/computers/{connector}/trajectory",
                     params={"q": query},
                     nested_key="events",
                 )
@@ -115,11 +181,23 @@ def hunt(
                 )
                 continue
             for event in trajectory.get("data", {}).get("events", []):
-                file = event.get("file", {})
-                if (
-                    event.get("event_type") == "Executed by"
-                    and file.get("identity", {}).get("sha256") == query
-                ):
+                if event.get("event_type") != "Executed by":
+                    continue
+                file = event.get("file")
+                if not isinstance(file, dict):
+                    details["message"] = (
+                        "Unable to determine execution details. Details - "
+                        "trajectory event is missing file data"
+                    )
+                    continue
+                identity = file.get("identity")
+                if not isinstance(identity, dict):
+                    details["message"] = (
+                        "Unable to determine execution details. Details - "
+                        "trajectory event is missing file identity"
+                    )
+                    continue
+                if identity.get("sha256") == query:
                     details.update(
                         executed=True,
                         file_name=file.get("file_name", ""),
@@ -143,6 +221,8 @@ def isolation(
         )
     except ActionFailure as exc:
         action = "start" if start else "stop"
-        raise ActionFailure(
-            f"Failed to {action} quarantine on {connector_guid}. Details: {exc}"
-        ) from exc
+        failure = APIActionFailure(
+            f"Failed to {action} quarantine on {connector_guid}. Details: {exc}",
+            response_data=getattr(exc, "response_data", None),
+        )
+        raise failure from exc

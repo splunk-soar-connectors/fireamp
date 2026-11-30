@@ -67,5 +67,9 @@ and technique array fields use item recommendation paths ending in `.*`. Isolati
 a boolean. Invalid legacy object paths and summaries that the actions never produced are omitted.
 The source comments and contract tests identify those corrections.
 
+**Get device trajectory** reports the number of returned events in `total_trajectories`; the legacy
+version counted response envelope keys. Empty **list filelists** results and duplicate **add listitem**
+responses return no data rows. The SDK connectivity action identifier is `test_connectivity`.
+
 `executed_only` remains a legacy input for **get device trajectory** and does not filter results.
 `limit` controls the API page size for named paginated actions; they collect all available pages.

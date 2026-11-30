@@ -82,7 +82,6 @@ class BlockHashOutput(APIResponse):
 
 
 class BlockHashSummary(ActionOutput):
-    # Legacy file_hash_added was never emitted; preserve its table label on the actual field.
     file_added_to_list: bool = OutputField(column_name="File Hash Added")
 
 
@@ -102,7 +101,8 @@ def block_hash(
     if response is None:
         soar.set_message(DUPLICATE_FILE_HASH)
         return []
-    if not response.get("data", {}).get("sha256"):
+    data = response.get("data")
+    if not isinstance(data, dict) or not data.get("sha256"):
         raise ActionFailure("Secure Endpoint did not confirm the hash was added")
     soar.set_summary(BlockHashSummary(file_added_to_list=True))
     soar.set_message("Hash added to list")

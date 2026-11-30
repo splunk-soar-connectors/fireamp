@@ -13,6 +13,7 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
@@ -104,7 +105,14 @@ def find_listitem(
             f"/v1/file_lists/{file_list}/files/{params.hash}",
             method="GET",
             allow_duplicate=False,
+            check_errors=True,
         )
+        if not isinstance(response.get("data"), dict) or not response["data"].get(
+            "sha256"
+        ):
+            raise ActionFailure(
+                "Secure Endpoint returned no file item for the requested hash"
+            )
     soar.set_summary(FindListitemSummary(file_found=True))
     soar.set_message("File found")
     return FindListitemOutput.model_validate(response)

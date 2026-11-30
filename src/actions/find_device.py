@@ -18,8 +18,8 @@ from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, paginate, request_json
-from ..helpers import resolve_named_guid
-from ..models import APIResponse
+from ..helpers import failed_action_result, resolve_named_guid
+from ..models import SparseAPIResponse
 
 # Contract correction: The legacy data.<computer-field> paths are inapplicable: both search routes return a list in data[]. User-search results retain the legacy top-level links/results fields.
 
@@ -41,32 +41,32 @@ class FindDeviceParams(Params):
 # Secure Endpoint returns arrays, represented by standard SDK list fields.
 
 
-class FindDeviceOutputDataIsolation(APIResponse):
+class FindDeviceOutputDataIsolation(SparseAPIResponse):
     available: bool | None = OutputField(example_values=[True])
     status: str | None = OutputField(example_values=["not_isolated"])
 
 
-class FindDeviceOutputDataLink(APIResponse):
+class FindDeviceOutputDataLink(SparseAPIResponse):
     computer: str | None = OutputField(cef_types=["url"])
     group: str | None = OutputField(cef_types=["url"])
     trajectory: str | None = OutputField(cef_types=["url"])
 
 
-class FindDeviceOutputDataNetworkAddress(APIResponse):
+class FindDeviceOutputDataNetworkAddress(SparseAPIResponse):
     ip: str | None = OutputField(cef_types=["ip"], column_name="Ips")
     mac: str | None = OutputField(cef_types=["mac address"])
 
 
-class FindDeviceOutputDataOrbital(APIResponse):
+class FindDeviceOutputDataOrbital(SparseAPIResponse):
     status: str | None = OutputField(example_values=["not_enabled"])
 
 
-class FindDeviceOutputDataPolicy(APIResponse):
+class FindDeviceOutputDataPolicy(SparseAPIResponse):
     guid: str | None = None
     name: str | None = None
 
 
-class FindDeviceOutputData(APIResponse):
+class FindDeviceOutputData(SparseAPIResponse):
     active: bool | None = OutputField(column_name="Active")
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"
@@ -89,7 +89,7 @@ class FindDeviceOutputData(APIResponse):
     windows_processor_id: str | None = OutputField(example_values=["65a9fd1b78043e2"])
 
 
-class FindDeviceOutputLink(APIResponse):
+class FindDeviceOutputLink(SparseAPIResponse):
     self: str | None = OutputField(
         example_values=[
             "https://api.amp.sourcefire.com/v1/computers/user_activity?q=johndoe"
@@ -97,31 +97,31 @@ class FindDeviceOutputLink(APIResponse):
     )
 
 
-class FindDeviceOutputMetadataLink(APIResponse):
+class FindDeviceOutputMetadataLink(SparseAPIResponse):
     self: str | None = OutputField(cef_types=["url"])
 
 
-class FindDeviceOutputMetadataResult(APIResponse):
+class FindDeviceOutputMetadataResult(SparseAPIResponse):
     current_item_count: int | None = OutputField(example_values=[25])
     index: int | None = OutputField(example_values=[0])
     items_per_page: int | None = OutputField(example_values=[500])
     total: int | None = OutputField(example_values=[25])
 
 
-class FindDeviceOutputMetadata(APIResponse):
+class FindDeviceOutputMetadata(SparseAPIResponse):
     links: FindDeviceOutputMetadataLink | None = None
     results: FindDeviceOutputMetadataResult | None = None
 
 
-class FindDeviceOutputResult(APIResponse):
+class FindDeviceOutputResult(SparseAPIResponse):
     current_item_count: int | None = OutputField(example_values=[7])
     index: int | None = OutputField(example_values=[0])
     items_per_page: int | None = OutputField(example_values=[500])
     total: int | None = OutputField(example_values=[7])
 
 
-class FindDeviceOutput(APIResponse):
-    data: list[FindDeviceOutputData] | None = None
+class FindDeviceOutput(SparseAPIResponse):
+    data: list[FindDeviceOutputData | None] | None = None
     links: FindDeviceOutputLink | None = None
     metadata: FindDeviceOutputMetadata | None = None
     results: FindDeviceOutputResult | None = None
@@ -176,9 +176,16 @@ def find_device(
                 "data": [],
             }
             for computer in activity["data"]:
-                details = request_json(
-                    client, f"/v1/computers/{computer['connector_guid']}"
-                )
+                try:
+                    details = request_json(
+                        client, f"/v1/computers/{computer['connector_guid']}"
+                    )
+                except ActionFailure as exc:
+                    return failed_action_result(
+                        params,
+                        f"Unable to get computer details. Details: {exc}",
+                        error=exc,
+                    )
                 response["data"].append(details.get("data") if details else None)
         else:
             response = paginate(client, "/v1/computers", params=query)

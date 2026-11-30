@@ -13,11 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, request_json
-from ..helpers import choose_guid
+from ..helpers import choose_guid, guid
 from ..models import APIResponse
 
 
@@ -29,19 +30,31 @@ class ChangePolicyParams(Params):
 
 
 class ChangePolicyOutput(APIResponse):
-    policy_changed: bool | None = None
     policy_guid: str | None = OutputField(column_name="Group Policy GUID")
+    policy_changed: bool | None = OutputField(column_name="Group Policy Changed")
 
 
 class ChangePolicySummary(ActionOutput):
-    policy_changed: bool = OutputField(column_name="Group Policy Changed")
-    policy_guid: str = OutputField(column_name="Group Policy GUID")
+    policy_changed: bool
+    policy_guid: str
 
 
 def change_policy(
     params: ChangePolicyParams, soar: SOARClient[ChangePolicySummary], asset: Asset
 ) -> ChangePolicyOutput:
     """Change the Windows policy for a group."""
+    if bool(params.group_guid) == bool(params.group_name):
+        if params.group_guid and params.group_name:
+            raise ActionFailure("Provide either a group name or group guid, not both")
+        raise ActionFailure("Provide either a group name or group guid")
+    if bool(params.policy_guid) == bool(params.policy_name):
+        if params.policy_guid and params.policy_name:
+            raise ActionFailure("Provide either a policy name or policy guid, not both")
+        raise ActionFailure("Provide either a policy name or policy guid")
+    if params.group_guid:
+        guid(params.group_guid, "group_guid", canonical=True)
+    if params.policy_guid:
+        guid(params.policy_guid, "policy_guid", canonical=True)
     with get_client(asset) as client:
         group = choose_guid(
             client, params.group_guid, params.group_name, "group", strict=True
