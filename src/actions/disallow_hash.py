@@ -13,11 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, request_json
-from ..helpers import guid
+from ..helpers import failed_action_result, guid
 from ..models import APIResponse
 
 
@@ -37,6 +38,7 @@ class DisallowHashParams(Params):
 
 class DisallowHashOutputData(APIResponse):
     description: str | None = None
+    sha256: str | None = OutputField(cef_types=["hash", "sha256"])
 
 
 class DisallowHashOutputMetadataLink(APIResponse):
@@ -68,13 +70,22 @@ def disallow_hash(
     """Remove a hash from the specified file list."""
     file_list = guid(params.file_list_guid, "file_list_guid")
     soar.set_summary(DisallowHashSummary(file_removed_from_list=False))
-    with get_client(asset) as client:
-        response = request_json(
-            client,
-            f"/v1/file_lists/{file_list}/files/{params.hash}",
-            method="DELETE",
-            allow_duplicate=False,
+    try:
+        with get_client(asset) as client:
+            response = request_json(
+                client,
+                f"/v1/file_lists/{file_list}/files/{params.hash}",
+                method="DELETE",
+                allow_duplicate=False,
+                check_errors=True,
+            )
+    except ActionFailure as exc:
+        return failed_action_result(
+            params,
+            str(exc),
+            summary=DisallowHashSummary(file_removed_from_list=False),
+            error=exc,
         )
     soar.set_summary(DisallowHashSummary(file_removed_from_list=True))
     soar.set_message("Hash removed from list")
-    return [DisallowHashOutput.model_validate(response)]
+    return [DisallowHashOutput.model_validate(response or {})]

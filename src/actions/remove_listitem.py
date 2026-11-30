@@ -13,21 +13,19 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
-from soar_sdk.params import Param
+from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, request_json
 from ..helpers import file_list_guid
 from ..models import APIResponse
-from ..params import FireAMPParams
 
 
-class RemoveListitemParams(FireAMPParams):
+class RemoveListitemParams(Params):
     hash: str = Param(
         description="File hash (sha256)",
         primary=True,
         cef_types=["sha256"],
-        column_name="File Hash",
     )
     file_list_guid: str | None = Param(
         description="File List GUID on FireAMP",
@@ -44,6 +42,9 @@ class RemoveListitemParams(FireAMPParams):
 
 
 class RemoveListitemOutput(APIResponse):
+    hash: str | None = OutputField(
+        cef_types=["hash", "sha256"], column_name="File Hash"
+    )
     file_deleted: bool | None = OutputField(column_name="File Deleted")
 
 
@@ -64,7 +65,8 @@ def remove_listitem(
             f"/v1/file_lists/{file_list}/files/{params.hash}",
             method="DELETE",
             allow_duplicate=False,
+            check_errors=True,
         )
     soar.set_summary(RemoveListitemSummary(file_deleted=True))
     soar.set_message("File deleted from list")
-    return RemoveListitemOutput(file_deleted=True)
+    return RemoveListitemOutput(file_deleted=True, hash=params.hash)

@@ -13,12 +13,13 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, request_json
-from ..helpers import guid
-from ..models import APIResponse
+from ..helpers import failed_action_result, guid
+from ..models import SparseAPIResponse
 
 
 class GetDeviceInfoParams(Params):
@@ -33,32 +34,32 @@ class GetDeviceInfoParams(Params):
 # Secure Endpoint returns arrays, represented by standard SDK list fields.
 
 
-class GetDeviceInfoOutputDataLink(APIResponse):
+class GetDeviceInfoOutputDataLink(SparseAPIResponse):
     computer: str | None = OutputField(cef_types=["url"])
     group: str | None = OutputField(cef_types=["url"])
     trajectory: str | None = OutputField(cef_types=["url"])
 
 
-class GetDeviceInfoOutputDataOrbital(APIResponse):
+class GetDeviceInfoOutputDataOrbital(SparseAPIResponse):
     status: str | None = OutputField(example_values=["not_enabled"])
 
 
-class GetDeviceInfoOutputDataIsolation(APIResponse):
+class GetDeviceInfoOutputDataIsolation(SparseAPIResponse):
     status: str | None = OutputField(example_values=["not_isolated"])
     available: bool | None = OutputField(example_values=[True])
 
 
-class GetDeviceInfoOutputDataNetworkAddress(APIResponse):
+class GetDeviceInfoOutputDataNetworkAddress(SparseAPIResponse):
     ip: str | None = OutputField(cef_types=["ip"], column_name="Ips")
     mac: str | None = OutputField(cef_types=["mac address"])
 
 
-class GetDeviceInfoOutputDataPolicy(APIResponse):
+class GetDeviceInfoOutputDataPolicy(SparseAPIResponse):
     guid: str | None = None
     name: str | None = None
 
 
-class GetDeviceInfoOutputData(APIResponse):
+class GetDeviceInfoOutputData(SparseAPIResponse):
     active: bool | None = OutputField(column_name="Active")
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"
@@ -81,15 +82,15 @@ class GetDeviceInfoOutputData(APIResponse):
     policy: GetDeviceInfoOutputDataPolicy | None = None
 
 
-class GetDeviceInfoOutputMetadataLink(APIResponse):
+class GetDeviceInfoOutputMetadataLink(SparseAPIResponse):
     self: str | None = OutputField(cef_types=["url"])
 
 
-class GetDeviceInfoOutputMetadata(APIResponse):
+class GetDeviceInfoOutputMetadata(SparseAPIResponse):
     links: GetDeviceInfoOutputMetadataLink | None = None
 
 
-class GetDeviceInfoOutput(APIResponse):
+class GetDeviceInfoOutput(SparseAPIResponse):
     data: GetDeviceInfoOutputData | None = None
     metadata: GetDeviceInfoOutputMetadata | None = None
     version: str | None = None
@@ -105,6 +106,18 @@ def get_device_info(
     """Get endpoint details by connector GUID."""
     connector = guid(params.connector_guid, "connector_guid")
     with get_client(asset) as client:
-        response = request_json(client, f"/v1/computers/{connector}")
+        try:
+            response = request_json(client, f"/v1/computers/{connector}")
+            if not isinstance(response.get("data"), dict):
+                raise ActionFailure(
+                    "Invalid response returned by Secure Endpoint: expected device data"
+                )
+        except ActionFailure as exc:
+            return failed_action_result(
+                params,
+                str(exc),
+                summary=GetDeviceInfoSummary(total_endpoints=0),
+                error=exc,
+            )
     soar.set_summary(GetDeviceInfoSummary(total_endpoints=1))
     return GetDeviceInfoOutput.model_validate(response)

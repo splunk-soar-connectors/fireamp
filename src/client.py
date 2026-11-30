@@ -21,12 +21,25 @@ from soar_sdk.exceptions import ActionFailure
 
 from .asset import DEFAULT_BASE_URL, Asset
 
-DEFAULT_TIMEOUT = 30
+DEFAULT_TIMEOUT = 60
+MAKE_REQUEST_DEFAULT_TIMEOUT = 30
 DUPLICATE_FILE_HASH = "Hash already in list"
 
 
+class APIActionFailure(ActionFailure):
+    """Keep a vendor error body available to actions that return failure rows."""
+
+    def __init__(self, message: str, response_data: Any = None) -> None:
+        super().__init__(message)
+        self.response_data = response_data
+
+
 def get_client(
-    asset: Asset, *, verify: bool = True, timeout: int = DEFAULT_TIMEOUT
+    asset: Asset,
+    *,
+    verify: bool = True,
+    timeout: int = DEFAULT_TIMEOUT,
+    follow_redirects: bool = True,
 ) -> httpx.Client:
     """Use the same asset authentication for named and generic actions."""
     base_url = (asset.base_url or DEFAULT_BASE_URL).rstrip("/")
@@ -48,7 +61,7 @@ def get_client(
         headers={"Accept": "application/json"},
         timeout=timeout,
         verify=verify,
-        follow_redirects=False,
+        follow_redirects=follow_redirects,
     )
 
 
@@ -88,21 +101,14 @@ def request_json(
     params: dict[str, Any] | None = None,
     json: dict[str, Any] | None = None,
     allow_duplicate: bool = False,
+    check_errors: bool = False,
 ) -> dict[str, Any] | None:
     """Return a successful object response; None denotes an allowed duplicate hash."""
     response = send_request(client, endpoint, method=method, params=params, json=json)
     if allow_duplicate and response.status_code == 409:
         return None
     if not response.is_success:
-        if response.status_code == 404 and "/computers" in endpoint:
-            raise ActionFailure("Specified endpoint not found")
-        if response.status_code == 404 and "/file_lists" in endpoint:
-            message = (
-                "Specified file list not found"
-                if method == "POST"
-                else "File not found in specified list. Verify list and file."
-            )
-            raise ActionFailure(message)
+        payload: Any = None
         try:
             payload = response.json()
             error = payload.get("error", {})
@@ -112,11 +118,26 @@ def request_json(
             )
         except (ValueError, TypeError, AttributeError, IndexError):
             details = response.text or response.reason_phrase
-        raise ActionFailure(
-            f"Error processing request (HTTP {response.status_code}): {details}"
+        message = f"Error processing request (HTTP {response.status_code}): {details}"
+        if response.status_code == 404 and "/computers" in endpoint:
+            message = "Specified endpoint not found"
+        elif response.status_code == 404 and "/file_lists" in endpoint:
+            message = (
+                "Specified file list not found"
+                if method == "POST"
+                else "File not found in specified list. Verify list and file."
+            )
+        raise APIActionFailure(
+            message,
+            response_data=payload if isinstance(payload, dict | list) else None,
         )
-    # DELETE endpoints can return 204 without a JSON body.
+    # Keep the existing no-content behavior for mutations. GET reads need a
+    # body to verify the response.
     if response.status_code == 204:
+        if method.upper() == "GET":
+            raise APIActionFailure(
+                f"Unexpected empty response from Secure Endpoint for GET {endpoint} (HTTP 204)"
+            )
         return {}
     try:
         payload = response.json()
@@ -127,6 +148,15 @@ def request_json(
     if not isinstance(payload, dict):
         raise ActionFailure(
             "Invalid response returned by Secure Endpoint: expected a JSON object"
+        )
+    if check_errors and payload.get("errors"):
+        try:
+            details = payload["errors"][0].get("details", [response.text])[0]
+        except (AttributeError, IndexError, TypeError):
+            details = payload["errors"]
+        raise APIActionFailure(
+            f"Error processing request (HTTP {response.status_code}): {details}",
+            response_data=payload,
         )
     return payload
 

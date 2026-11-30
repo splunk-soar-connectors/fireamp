@@ -13,6 +13,17 @@ import json
 import httpx
 import pytest
 
+from src.app import create_fireamp_app
+
+
+def test_body_parameter_help_documents_supported_formats():
+    action = create_fireamp_app().get_actions()["make_request"]
+    description = action.params_class.model_fields["body"].description
+
+    assert "Request body as a string" in description
+    assert "For JSON" in description
+    assert "For form or text" in description
+
 
 @pytest.mark.parametrize(
     "method", ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -116,7 +127,7 @@ def test_invalid_generic_inputs_fail_before_sending(mock_api, run_action, parame
 
 
 def test_redirect_is_returned_without_forwarding_credentials(mock_api, run_action):
-    requests, _ = mock_api(
+    requests, options = mock_api(
         lambda request: httpx.Response(
             302, headers={"Location": "https://other.example/"}
         )
@@ -125,6 +136,8 @@ def test_redirect_is_returned_without_forwarding_credentials(mock_api, run_actio
     assert result.get_status()
     assert result.get_data()[0]["status_code"] == 302
     assert len(requests) == 1
+    assert options[-1]["timeout"] == 30
+    assert options[-1]["follow_redirects"] is False
 
 
 def test_timeout_is_reported_as_action_failure(mock_api, run_action):

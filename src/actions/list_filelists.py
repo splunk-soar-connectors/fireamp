@@ -11,6 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from pydantic import ValidationError
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, ActionResult, OutputField
 from soar_sdk.exceptions import ActionFailure
@@ -62,6 +63,18 @@ def list_filelists(
     rows: list[ListFilelistsOutput] = []
     total = 0
     completed_endpoint = False
+
+    def partial_failure(exc: Exception) -> ActionResult:
+        result = ActionResult(
+            status=False,
+            message=str(exc),
+            param=params.model_dump(),
+        )
+        for row in rows:
+            result.add_data(row.model_dump(by_alias=True))
+        result.set_summary(ListFilelistsSummary(total_lists=total).model_dump())
+        return result
+
     with get_client(asset) as client:
         for list_type in ("application_blocking", "simple_custom_detections"):
             try:
@@ -69,24 +82,25 @@ def list_filelists(
             except ActionFailure as exc:
                 if not completed_endpoint:
                     raise
-
                 # This action combines two independent requests. Preserve the
                 # first response's rows and summary if the second request fails,
                 # matching the legacy partial-result behavior.
                 # ActionResult is used only here because the regular ActionOutput
                 # contract cannot express partial data with a failed status.
-                result = ActionResult(
-                    status=False,
-                    message=str(exc),
-                    param=params.model_dump(),
+                return partial_failure(exc)
+            try:
+                category_rows = [
+                    ListFilelistsOutput.model_validate(row) for row in response["data"]
+                ]
+            except (TypeError, ValidationError) as exc:
+                if not completed_endpoint:
+                    raise
+                # Preserve the first category if the later category contains an
+                # invalid row, just as when its request fails.
+                return partial_failure(
+                    ActionFailure(f"Invalid file list response for {list_type}: {exc}")
                 )
-                for row in rows:
-                    result.add_data(row.model_dump(by_alias=True))
-                result.set_summary(ListFilelistsSummary(total_lists=total).model_dump())
-                return result
-            rows.extend(
-                ListFilelistsOutput.model_validate(row) for row in response["data"]
-            )
+            rows.extend(category_rows)
             total += int(
                 response.get("metadata", {})
                 .get("results", {})

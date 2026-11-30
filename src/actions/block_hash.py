@@ -18,7 +18,7 @@ from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import DUPLICATE_FILE_HASH, get_client, request_json
-from ..helpers import guid
+from ..helpers import failed_action_result, guid
 from ..models import APIResponse
 
 # Contract correction: The legacy file_hash_added summary is inapplicable: the handler only produces file_added_to_list.
@@ -82,7 +82,6 @@ class BlockHashOutput(APIResponse):
 
 
 class BlockHashSummary(ActionOutput):
-    # Legacy file_hash_added was never emitted; preserve its table label on the actual field.
     file_added_to_list: bool = OutputField(column_name="File Hash Added")
 
 
@@ -90,20 +89,35 @@ def block_hash(
     params: BlockHashParams, soar: SOARClient[BlockHashSummary], asset: Asset
 ) -> list[BlockHashOutput]:
     """Add a hash to the specified file list."""
-    file_list = guid(params.file_list_guid, "file_list_guid")
+    try:
+        file_list = guid(params.file_list_guid, "file_list_guid")
+    except ActionFailure as exc:
+        return failed_action_result(params, str(exc))
     soar.set_summary(BlockHashSummary(file_added_to_list=False))
-    with get_client(asset) as client:
-        response = request_json(
-            client,
-            f"/v1/file_lists/{file_list}/files/{params.hash}",
-            method="POST",
-            allow_duplicate=True,
+    try:
+        with get_client(asset) as client:
+            response = request_json(
+                client,
+                f"/v1/file_lists/{file_list}/files/{params.hash}",
+                method="POST",
+                allow_duplicate=True,
+            )
+    except ActionFailure as exc:
+        return failed_action_result(
+            params,
+            str(exc),
+            summary=BlockHashSummary(file_added_to_list=False),
         )
     if response is None:
         soar.set_message(DUPLICATE_FILE_HASH)
         return []
-    if not response.get("data", {}).get("sha256"):
-        raise ActionFailure("Secure Endpoint did not confirm the hash was added")
+    data = response.get("data")
+    if not isinstance(data, dict) or not data.get("sha256"):
+        return failed_action_result(
+            params,
+            "Secure Endpoint did not confirm the hash was added",
+            summary=BlockHashSummary(file_added_to_list=False),
+        )
     soar.set_summary(BlockHashSummary(file_added_to_list=True))
     soar.set_message("Hash added to list")
     return [BlockHashOutput.model_validate(response)]

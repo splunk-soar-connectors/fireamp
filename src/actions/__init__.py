@@ -214,7 +214,7 @@ def register_actions(app: App) -> App:
         cast(NamedCallable, disallow_hash),
         name="disallow hash",
         identifier="disallow_hash",
-        description="Remove all sha256 file hashes from a file list specified by GUID",
+        description="Remove one SHA-256 file hash from a file list specified by GUID",
         verbose="",
         action_type="contain",
         read_only=False,

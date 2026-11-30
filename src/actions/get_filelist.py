@@ -13,11 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, paginate
-from ..helpers import file_list_guid
+from ..helpers import failed_action_result, file_list_guid
 from ..models import APIResponse
 
 # Contract correction: The legacy file_count, file_list_guid, file_list_name and total_endpoints summaries are inapplicable: this handler produces total_hashes.
@@ -112,13 +113,19 @@ def get_filelist(
     params: GetFilelistParams, soar: SOARClient[GetFilelistSummary], asset: Asset
 ) -> GetFilelistOutput:
     """Get every file from a list selected by GUID or name and type."""
-    with get_client(asset) as client:
-        file_list = file_list_guid(
-            client, params.file_list_guid, params.name, params.type
-        )
-        response = paginate(
-            client, f"/v1/file_lists/{file_list}/files", nested_key="items"
-        )
+    summary: GetFilelistSummary | None = None
+    try:
+        with get_client(asset) as client:
+            file_list = file_list_guid(
+                client, params.file_list_guid, params.name, params.type
+            )
+            summary = GetFilelistSummary(total_hashes=0)
+            soar.set_summary(summary)
+            response = paginate(
+                client, f"/v1/file_lists/{file_list}/files", nested_key="items"
+            )
+    except ActionFailure as exc:
+        return failed_action_result(params, str(exc), summary=summary)
     total = (
         response.get("metadata", {})
         .get("results", {})

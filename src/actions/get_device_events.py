@@ -48,7 +48,7 @@ class GetDeviceEventsParams(Params):
     offset: int | None = Param(description="Results offset", default=None)
     event_type: str | None = Param(description="Filter by event type", default=None)
     limit: int | None = Param(
-        description="Limit number of results returned", default=None
+        description="API page size; all available pages are returned", default=None
     )
 
 
@@ -382,11 +382,10 @@ class GetDeviceEventsOutputEventVulnerability(APIResponse):
 
 
 class GetDeviceEventsOutputEvent(APIResponse):
-    cloud_ioc: GetDeviceEventsOutputEventCloudIoc | None = None
-    computer: GetDeviceEventsOutputEventComputer | None = None
     event_type: str | None = OutputField(
         example_values=["Uninstall"], column_name="Event Type"
     )
+    computer: GetDeviceEventsOutputEventComputer | None = None
     id: int | None = OutputField(example_values=[17965765], column_name="ID")
     connector_guid: str | None = OutputField(
         example_values=["71841cfb-1892-46b5-b7d7-b18d068246b4"],
@@ -399,6 +398,7 @@ class GetDeviceEventsOutputEvent(APIResponse):
     detection_id: str | None = OutputField(
         example_values=["6812581201115613122"], column_name="Detection ID"
     )
+    cloud_ioc: GetDeviceEventsOutputEventCloudIoc | None = None
     event_type_id: int | None = OutputField(example_values=[553648166])
     file: GetDeviceEventsOutputEventFile | None = None
     group_guids: list[str] | None = OutputField(

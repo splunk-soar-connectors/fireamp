@@ -33,6 +33,12 @@ Query Cisco FireAMP endpoints and investigate endpoint activity
 - If Base URL is not provided, **https://api.amp.sourcefire.com/** will be used as the Base URL by
   default.
 
+#### Named actions
+
+The dedicated FireAMP actions, including **Test Connectivity**, use a 60-second request timeout and
+follow HTTP redirects. **Make Request** does not follow redirects and uses a 30-second timeout by
+default; its timeout can be changed with the `timeout` input.
+
 #### Make request
 
 Use **make request** for Secure Endpoint API endpoints without a dedicated action. Requests use
@@ -77,6 +83,10 @@ and technique array fields use item recommendation paths ending in `.*`. Isolati
 a boolean. Invalid legacy object paths and summaries that the actions never produced are omitted.
 The source comments and contract tests identify those corrections.
 
+**Get device trajectory** reports the number of returned events in `total_trajectories`; the legacy
+version counted response envelope keys. Empty **list filelists** results and duplicate **add listitem**
+responses return no data rows. The SDK connectivity action identifier is `test_connectivity`.
+
 `executed_only` remains a legacy input for **get device trajectory** and does not filter results.
 `limit` controls the API page size for named paginated actions; they collect all available pages.
 
@@ -93,7 +103,11 @@ VARIABLE | REQUIRED | TYPE | DESCRIPTION
 ### Supported Actions
 
 [test connectivity](#action-test-connectivity) - Verify the configured Cisco Secure Endpoint credentials. <br>
-[make request](#action-make-request) - Call a Secure Endpoint API path using the asset's credentials. <br>
+[make request](#action-make-request) - Call Secure Endpoint and return its HTTP status and raw response body.
+
+HTTP 4xx and 5xx responses are returned as data; check `status_code` to
+determine whether the API operation succeeded. The body may contain JSON,
+text, or another format selected by the response Content-Type. <br>
 [list endpoints](#action-list-endpoints) - List all of the endpoints connected to FireAMP <br>
 [hunt file](#action-hunt-file) - Search for a file matching a SHA256 hash across all endpoints <br>
 [hunt ip](#action-hunt-ip) - Search for a given IP <br>
@@ -109,7 +123,7 @@ VARIABLE | REQUIRED | TYPE | DESCRIPTION
 [block hash](#action-block-hash) - Add a file hash (sha256 only) to a file list specified by GUID <br>
 [unblock hash](#action-unblock-hash) - Remove a file hash (sha256 only) from a file list specified by GUID <br>
 [allow hash](#action-allow-hash) - Add a file hash (sha256 only) to a file list specified by GUID <br>
-[disallow hash](#action-disallow-hash) - Remove all sha256 file hashes from a file list specified by GUID <br>
+[disallow hash](#action-disallow-hash) - Remove one SHA-256 file hash from a file list specified by GUID <br>
 [list filelists](#action-list-filelists) - List all of the File Lists (application blocking & simple custom detections) in FireAMP <br>
 [get filelist](#action-get-filelist) - Get all of the hashes in a File List in FireAMP. Lists can be retrieved by UUID, or file list name and type <br>
 [remove listitem](#action-remove-listitem) - Removes file hash from file list <br>
@@ -142,7 +156,11 @@ summary.total_objects_successful | numeric | | 1 |
 
 ## action: 'make request'
 
-Call a Secure Endpoint API path using the asset's credentials.
+Call Secure Endpoint and return its HTTP status and raw response body.
+
+HTTP 4xx and 5xx responses are returned as data; check `status_code` to
+determine whether the API operation succeeded. The body may contain JSON,
+text, or another format selected by the response Content-Type.
 
 Type: **generic** <br>
 Read only: **False**
@@ -157,7 +175,7 @@ PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 **endpoint** | required | The endpoint to send the request to. | string | |
 **headers** | optional | The headers to send with the request (JSON object). An example is {'Content-Type': 'application/json'} | string | |
 **query_parameters** | optional | Parameters to append to the URL (JSON object or query string). An example is ?key=value&key2=value2 | string | |
-**body** | optional | The body to send with the request (JSON object). An example is {'key': 'value', 'key2': 'value2'} | string | |
+**body** | optional | Request body as a string. For JSON, set Content-Type to application/json; JSON is validated. For form or text, set the matching Content-Type and provide the encoded body. | string | |
 **timeout** | optional | The timeout for the request in seconds. | numeric | |
 **verify_ssl** | optional | Whether to verify the SSL certificate. Default is True. | boolean | |
 
@@ -251,6 +269,7 @@ action_result.status | string | | success failure |
 action_result.message | string | | |
 action_result.parameter.hash | string | `hash` `sha256` | |
 action_result.parameter.check_execution | boolean | | |
+action_result.data.\*.data.\*.hash | string | `hash` `sha256` | |
 action_result.data.\*.data.\*.active | boolean | | True False |
 action_result.data.\*.data.\*.connector_guid | string | `fireamp connector guid` | |
 action_result.data.\*.data.\*.file_execution_details.executed | boolean | | True False |
@@ -329,6 +348,7 @@ DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 action_result.status | string | | success failure |
 action_result.message | string | | |
 action_result.parameter.url | string | `url` | |
+action_result.data.\*.data.\*.url | string | `url` | |
 action_result.data.\*.data.\*.active | boolean | | True False |
 action_result.data.\*.data.\*.connector_guid | string | `fireamp connector guid` | |
 action_result.data.\*.data.\*.hostname | string | `host name` | |
@@ -444,8 +464,8 @@ action_result.parameter.policy_guid | string | | |
 action_result.parameter.policy_name | string | | |
 action_result.parameter.group_guid | string | | |
 action_result.parameter.group_name | string | | |
-action_result.data.\*.policy_changed | boolean | | True False |
 action_result.data.\*.policy_guid | string | | |
+action_result.data.\*.policy_changed | boolean | | True False |
 action_result.summary.policy_changed | boolean | | True False |
 action_result.summary.policy_guid | string | | |
 summary.total_objects | numeric | | 1 |
@@ -502,12 +522,12 @@ DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 action_result.status | string | | success failure |
 action_result.message | string | | |
 action_result.parameter.connector_guid | string | `fireamp connector guid` | |
+action_result.data.\*.version | string | | |
 action_result.data.\*.data.available | boolean | | True False |
 action_result.data.\*.data.comment | string | | |
 action_result.data.\*.data.isolated_by | string | | User |
 action_result.data.\*.data.status | string | | |
 action_result.data.\*.data.unlock_code | string | | |
-action_result.data.\*.version | string | | |
 action_result.data.\*.metadata.links.self | string | | |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
@@ -716,6 +736,7 @@ action_result.message | string | | |
 action_result.parameter.file_list_guid | string | `fireamp file list guid` | |
 action_result.parameter.hash | string | `hash` `sha256` | |
 action_result.data.\*.data.description | string | | |
+action_result.data.\*.data.sha256 | string | `hash` `sha256` | |
 action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e/files/27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.file_removed_from_list | boolean | | True False |
@@ -756,7 +777,7 @@ summary.total_objects_successful | numeric | | 1 |
 
 ## action: 'disallow hash'
 
-Remove all sha256 file hashes from a file list specified by GUID
+Remove one SHA-256 file hash from a file list specified by GUID
 
 Type: **contain** <br>
 Read only: **False**
@@ -777,6 +798,7 @@ action_result.message | string | | |
 action_result.parameter.file_list_guid | string | `fireamp file list guid` | |
 action_result.parameter.hash | string | `hash` `sha256` | |
 action_result.data.\*.data.description | string | | |
+action_result.data.\*.data.sha256 | string | `hash` `sha256` | |
 action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e/files/27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.file_removed_from_list | boolean | | True False |
@@ -876,6 +898,7 @@ action_result.parameter.hash | string | `sha256` | |
 action_result.parameter.file_list_guid | string | `fireamp file list guid` | |
 action_result.parameter.name | string | | |
 action_result.parameter.type | string | | |
+action_result.data.\*.hash | string | `hash` `sha256` | |
 action_result.data.\*.file_deleted | boolean | | True False |
 action_result.summary.file_deleted | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -967,8 +990,8 @@ PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 **connector_guid** | required | Connector GUID on endpoint | string | `fireamp connector guid` |
 **filter** | optional | Filter trajectory info | string | `sha256` `url` `ip` |
 **days_back** | optional | Return events from a number of days back | numeric | |
-**executed_only** | optional | Only retrieve events where the file has been executed | boolean | |
-**limit** | optional | Limit number of results | numeric | |
+**executed_only** | optional | Legacy input; does not filter the returned events | boolean | |
+**limit** | optional | API page size; all available pages are returned | numeric | |
 
 #### Action Output
 
@@ -1003,6 +1026,11 @@ action_result.data.\*.computer.orbital.status | string | | enabled |
 action_result.data.\*.computer.policy.guid | string | | cbb3691a-db66-422f-b770-b79bd12653d8 |
 action_result.data.\*.computer.policy.name | string | | Protect-No-Proxy |
 action_result.data.\*.computer.windows_processor_id | string | | 1f8bfbff000306e4 |
+action_result.data.\*.events.\*.id | numeric | | 6812581201115613122 |
+action_result.data.\*.events.\*.severity | string | | |
+action_result.data.\*.events.\*.detection_id | string | | |
+action_result.data.\*.events.\*.event_type | string | | |
+action_result.data.\*.events.\*.date | string | | 2020-04-22T18:49:34+00:00 |
 action_result.data.\*.events.\*.file.parent.identity.md5 | string | | 38ae1b3c38faef56fe4907922f0385ba |
 action_result.data.\*.events.\*.file.parent.identity.sha1 | string | | 84123a3decdaa217e3588a1de59fe6cee1998004 |
 action_result.data.\*.events.\*.file.parent.identity.sha256 | string | `sha256` | 8bcfd8420d721cc0ca50c1bef653e63e013ce201dfcca5927228eb25c9abf606 |
@@ -1027,12 +1055,7 @@ action_result.data.\*.events.\*.cloud_ioc.short_description | string | | W32.Pow
 action_result.data.\*.events.\*.command_line.arguments | string | | -Embedding |
 action_result.data.\*.events.\*.command_line.environment.Path | string | `file path` | |
 action_result.data.\*.events.\*.command_line.environment.USERNAME | string | `user name` | COMMANDO$ |
-action_result.data.\*.events.\*.date | string | | 2020-04-22T18:49:34+00:00 |
 action_result.data.\*.events.\*.detection | string | | W32.6A37D750F0-100.SBX.TG |
-action_result.data.\*.events.\*.id | string | | 6812581201115613122 |
-action_result.data.\*.events.\*.severity | string | | |
-action_result.data.\*.events.\*.detection_id | string | | |
-action_result.data.\*.events.\*.event_type | string | | |
 action_result.data.\*.events.\*.event_type_id | numeric | | 553648155 |
 action_result.data.\*.events.\*.group_guids.\* | string | | a0841d16-1b37-4eac-9154-8ed475534f9e |
 action_result.data.\*.events.\*.isolation.duration | numeric | | 46 |
@@ -1078,7 +1101,7 @@ PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 **start_date** | optional | Filter by event start date | string | |
 **offset** | optional | Results offset | numeric | |
 **event_type** | optional | Filter by event type | string | |
-**limit** | optional | Limit number of results returned | numeric | |
+**limit** | optional | API page size; all available pages are returned | numeric | |
 
 #### Action Output
 
@@ -1094,8 +1117,7 @@ action_result.parameter.start_date | string | | |
 action_result.parameter.offset | numeric | | |
 action_result.parameter.event_type | string | | |
 action_result.parameter.limit | numeric | | |
-action_result.data.\*.events.\*.cloud_ioc.description | string | | A named pipe was created in a manner similar to that used for local privilege escalation through named pipe impersonation. Tools such as meterpreter often use this technique to escalate to NT Authority\\System. |
-action_result.data.\*.events.\*.cloud_ioc.short_description | string | | W32.PossibleNamedPipeImpersonation.ioc |
+action_result.data.\*.events.\*.event_type | string | | Uninstall |
 action_result.data.\*.events.\*.computer.active | boolean | | True False |
 action_result.data.\*.events.\*.computer.connector_guid | string | | 71841cfb-1892-46b5-b7d7-b18d068246b4 |
 action_result.data.\*.events.\*.computer.external_ip | string | `ip` | 174.138.94.48 |
@@ -1106,12 +1128,13 @@ action_result.data.\*.events.\*.computer.network_addresses.\*.ip | string | | 10
 action_result.data.\*.events.\*.computer.network_addresses.\*.mac | string | | 0e:12:c4:de:70:ee |
 action_result.data.\*.events.\*.computer.user | string | | pwned@W10-CUCKOO-MC |
 action_result.data.\*.events.\*.computer.hostname | string | `host name` | W10-CUCKOO-MC |
-action_result.data.\*.events.\*.event_type | string | | Uninstall |
 action_result.data.\*.events.\*.id | numeric | | 17965765 |
 action_result.data.\*.events.\*.connector_guid | string | | 71841cfb-1892-46b5-b7d7-b18d068246b4 |
 action_result.data.\*.events.\*.date | string | | 2020-04-06T13:03:50+00:00 |
 action_result.data.\*.events.\*.detection | string | | Doc.Dropper.Valyria::in03.talos |
 action_result.data.\*.events.\*.detection_id | string | | 6812581201115613122 |
+action_result.data.\*.events.\*.cloud_ioc.description | string | | A named pipe was created in a manner similar to that used for local privilege escalation through named pipe impersonation. Tools such as meterpreter often use this technique to escalate to NT Authority\\System. |
+action_result.data.\*.events.\*.cloud_ioc.short_description | string | | W32.PossibleNamedPipeImpersonation.ioc |
 action_result.data.\*.events.\*.event_type_id | numeric | | 553648166 |
 action_result.data.\*.events.\*.file.archived_file.disposition | string | | Malicious |
 action_result.data.\*.events.\*.file.archived_file.identity.sha256 | string | | 0a99238e1ebebc47d7a89b2ccddfae537479f7f77322b5d4941315d3f7e5ca48 |

@@ -101,6 +101,7 @@ def add_listitem(
             f"/v1/file_lists/{file_list}/files/{params.hash}",
             method="POST",
             allow_duplicate=True,
+            check_errors=True,
         )
     soar.set_summary(AddListitemSummary(file_added=True))
     soar.set_message("File successfully added")

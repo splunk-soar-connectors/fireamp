@@ -23,6 +23,12 @@
 - If Base URL is not provided, **https://api.amp.sourcefire.com/** will be used as the Base URL by
   default.
 
+#### Named actions
+
+The dedicated FireAMP actions, including **Test Connectivity**, use a 60-second request timeout and
+follow HTTP redirects. **Make Request** does not follow redirects and uses a 30-second timeout by
+default; its timeout can be changed with the `timeout` input.
+
 #### Make request
 
 Use **make request** for Secure Endpoint API endpoints without a dedicated action. Requests use
@@ -66,6 +72,10 @@ This version requires Splunk SOAR 7.0.0 or later and Python 3.13. IP address arr
 and technique array fields use item recommendation paths ending in `.*`. Isolation availability is
 a boolean. Invalid legacy object paths and summaries that the actions never produced are omitted.
 The source comments and contract tests identify those corrections.
+
+**Get device trajectory** reports the number of returned events in `total_trajectories`; the legacy
+version counted response envelope keys. Empty **list filelists** results and duplicate **add listitem**
+responses return no data rows. The SDK connectivity action identifier is `test_connectivity`.
 
 `executed_only` remains a legacy input for **get device trajectory** and does not filter results.
 `limit` controls the API page size for named paginated actions; they collect all available pages.
