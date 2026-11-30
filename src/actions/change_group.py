@@ -13,12 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, request_json
-from ..helpers import choose_guid, guid
-from ..models import APIResponse
+from ..helpers import choose_guid, failed_action_result, guid
 
 
 class ChangeGroupParams(Params):
@@ -31,7 +31,7 @@ class ChangeGroupParams(Params):
     group_name: str | None = Param(description="Group name", default=None)
 
 
-class ChangeGroupOutput(APIResponse):
+class ChangeGroupOutput(ActionOutput):
     group_changed: bool | None = None
     group_guid: str | None = None
 
@@ -45,15 +45,19 @@ def change_group(
     params: ChangeGroupParams, soar: SOARClient[ChangeGroupSummary], asset: Asset
 ) -> ChangeGroupOutput:
     """Move an endpoint to a group selected by name or GUID."""
-    connector = guid(params.connector_guid, "connector_guid")
-    with get_client(asset) as client:
-        group = choose_guid(client, params.group_guid, params.group_name, "group")
-        request_json(
-            client,
-            f"/v1/computers/{connector}",
-            method="PATCH",
-            json={"group_guid": group},
-        )
-    soar.set_summary(ChangeGroupSummary(group_changed=True, group_guid=group))
-    soar.set_message("Successfully changed group")
-    return ChangeGroupOutput(group_changed=True, group_guid=group)
+    try:
+        connector = guid(params.connector_guid, "connector_guid")
+        with get_client(asset) as client:
+            group = choose_guid(client, params.group_guid, params.group_name, "group")
+            request_json(
+                client,
+                f"/v1/computers/{connector}",
+                method="PATCH",
+                json={"group_guid": group},
+            )
+        soar.set_summary(ChangeGroupSummary(group_changed=True, group_guid=group))
+        soar.set_message("Successfully changed group")
+        return ChangeGroupOutput(group_changed=True, group_guid=group)
+    except ActionFailure as exc:
+        exc.set_action_name("change group")
+        return failed_action_result(params, str(exc))

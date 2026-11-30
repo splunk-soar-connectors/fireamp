@@ -17,18 +17,17 @@ from soar_sdk.params import Params
 
 from ..asset import Asset
 from ..client import get_client, paginate
-from ..models import APIResponse
 
 
 class ListGroupsParams(Params):
     pass
 
 
-class ListGroupsOutputDataLink(APIResponse):
+class ListGroupsOutputDataLink(ActionOutput):
     group: str | None = OutputField(cef_types=["url"])
 
 
-class ListGroupsOutputData(APIResponse):
+class ListGroupsOutputData(ActionOutput):
     description: str | None = None
     guid: str | None = OutputField(column_name="Group GUID")
     links: ListGroupsOutputDataLink | None = None
@@ -36,23 +35,26 @@ class ListGroupsOutputData(APIResponse):
     source: str | None = OutputField(column_name="Source")
 
 
-class ListGroupsOutputMetadataLink(APIResponse):
+class ListGroupsOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
+    prev: str | None = OutputField(cef_types=["url"])
+    last: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(cef_types=["url"])
 
 
-class ListGroupsOutputMetadataResult(APIResponse):
+class ListGroupsOutputMetadataResult(ActionOutput):
     current_item_count: int | None = None
     index: int | None = None
     items_per_page: int | None = None
     total: int | None = None
 
 
-class ListGroupsOutputMetadata(APIResponse):
+class ListGroupsOutputMetadata(ActionOutput):
     links: ListGroupsOutputMetadataLink | None = None
     results: ListGroupsOutputMetadataResult | None = None
 
 
-class ListGroupsOutput(APIResponse):
+class ListGroupsOutput(ActionOutput):
     data: list[ListGroupsOutputData] | None = None
     metadata: ListGroupsOutputMetadata | None = None
     version: str | None = OutputField(example_values=["v1.2.0"], column_name="Version")

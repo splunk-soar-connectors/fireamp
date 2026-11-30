@@ -11,13 +11,17 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from typing import Annotated
+
+from pydantic import BeforeValidator
 from soar_sdk.abstract import SOARClient
-from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.action_results import ActionOutput, OutputField, PermissiveActionOutput
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, paginate
-from ..models import APIResponse
+from ..helpers import CopyForValidation, failed_action_result
 
 # Contract correction: The legacy file_found summary is inapplicable: this action reports total_events, not a file lookup.
 
@@ -48,7 +52,7 @@ class GetDeviceEventsParams(Params):
     offset: int | None = Param(description="Results offset", default=None)
     event_type: str | None = Param(description="Filter by event type", default=None)
     limit: int | None = Param(
-        description="Limit number of results returned", default=None
+        description="API page size; all available pages are returned", default=None
     )
 
 
@@ -56,7 +60,7 @@ class GetDeviceEventsParams(Params):
 # Secure Endpoint returns arrays, represented by standard SDK list fields.
 
 
-class GetDeviceEventsOutputEventCloudIoc(APIResponse):
+class GetDeviceEventsOutputEventCloudIoc(ActionOutput):
     description: str | None = OutputField(
         example_values=[
             "A named pipe was created in a manner similar to that used for local privilege escalation through named pipe impersonation. Tools such as meterpreter often use this technique to escalate to NT Authority\\System."
@@ -67,7 +71,7 @@ class GetDeviceEventsOutputEventCloudIoc(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventComputerLink(APIResponse):
+class GetDeviceEventsOutputEventComputerLink(ActionOutput):
     computer: str | None = OutputField(
         cef_types=["ip"],
         example_values=[
@@ -88,12 +92,12 @@ class GetDeviceEventsOutputEventComputerLink(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventComputerNetworkAddress(APIResponse):
+class GetDeviceEventsOutputEventComputerNetworkAddress(ActionOutput):
     ip: str | None = OutputField(example_values=["105.186.48.59"])
     mac: str | None = OutputField(example_values=["0e:12:c4:de:70:ee"])
 
 
-class GetDeviceEventsOutputEventComputer(APIResponse):
+class GetDeviceEventsOutputEventComputer(ActionOutput):
     active: bool | None = OutputField(example_values=[True, False])
     connector_guid: str | None = OutputField(
         example_values=["71841cfb-1892-46b5-b7d7-b18d068246b4"]
@@ -113,7 +117,7 @@ class GetDeviceEventsOutputEventComputer(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventFileArchivedFileIdentity(APIResponse):
+class GetDeviceEventsOutputEventFileArchivedFileIdentity(ActionOutput):
     sha256: str | None = OutputField(
         example_values=[
             "0a99238e1ebebc47d7a89b2ccddfae537479f7f77322b5d4941315d3f7e5ca48"  # pragma: allowlist secret
@@ -121,12 +125,12 @@ class GetDeviceEventsOutputEventFileArchivedFileIdentity(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventFileArchivedFile(APIResponse):
+class GetDeviceEventsOutputEventFileArchivedFile(ActionOutput):
     disposition: str | None = OutputField(example_values=["Malicious"])
     identity: GetDeviceEventsOutputEventFileArchivedFileIdentity | None = None
 
 
-class GetDeviceEventsOutputEventFileAttackDetailIndicator(APIResponse):
+class GetDeviceEventsOutputEventFileAttackDetailIndicator(ActionOutput):
     description: str | None = OutputField(
         example_values=[
             "DealPly is adware, which claims to improve your online shopping experience. It is often bundled into other legitimate installers and is difficult to uninstall. It creates pop-up advertisements and injects advertisements on webpages. Adware has also been known to download and install malware."
@@ -141,7 +145,7 @@ class GetDeviceEventsOutputEventFileAttackDetailIndicator(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventFileAttackDetail(APIResponse):
+class GetDeviceEventsOutputEventFileAttackDetail(ActionOutput):
     application: str | None = OutputField(example_values=["firefox.exe"])
     attacked_module: str | None = OutputField(
         example_values=["C:\\Program Files\\Mozilla Firefox\\xul.dll"]
@@ -150,7 +154,7 @@ class GetDeviceEventsOutputEventFileAttackDetail(APIResponse):
     indicators: list[GetDeviceEventsOutputEventFileAttackDetailIndicator] | None = None
 
 
-class GetDeviceEventsOutputEventFileIdentity(APIResponse):
+class GetDeviceEventsOutputEventFileIdentity(ActionOutput):
     md5: str | None = OutputField(
         cef_types=["md5"],
         example_values=["8b2bd6352e0ffe8b0e2bad20b49c8682"],  # pragma: allowlist secret
@@ -169,7 +173,7 @@ class GetDeviceEventsOutputEventFileIdentity(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventFileParentIdentity(APIResponse):
+class GetDeviceEventsOutputEventFileParentIdentity(ActionOutput):
     md5: str | None = OutputField(
         cef_types=["md5"],
         example_values=["f7dc8a74e30e08b9510380274cfb9288"],  # pragma: allowlist secret
@@ -188,7 +192,7 @@ class GetDeviceEventsOutputEventFileParentIdentity(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventFileParent(APIResponse):
+class GetDeviceEventsOutputEventFileParent(ActionOutput):
     disposition: str | None = OutputField(example_values=["Clean"])
     file_name: str | None = OutputField(
         cef_types=["file name"], example_values=["explorer.exe"]
@@ -197,7 +201,7 @@ class GetDeviceEventsOutputEventFileParent(APIResponse):
     process_id: int | None = OutputField(example_values=[3124])
 
 
-class GetDeviceEventsOutputEventFile(APIResponse):
+class GetDeviceEventsOutputEventFile(ActionOutput):
     archived_file: GetDeviceEventsOutputEventFileArchivedFile | None = None
     attack_details: GetDeviceEventsOutputEventFileAttackDetail | None = None
     disposition: str | None = OutputField(example_values=["Malicious"])
@@ -214,17 +218,17 @@ class GetDeviceEventsOutputEventFile(APIResponse):
     parent: GetDeviceEventsOutputEventFileParent | None = None
 
 
-class GetDeviceEventsOutputEventIsolation(APIResponse):
+class GetDeviceEventsOutputEventIsolation(ActionOutput):
     duration: int | None = OutputField(example_values=[46])
     user: str | None = OutputField(example_values=["User"])
 
 
-class GetDeviceEventsOutputEventNetworkInfoNfm(APIResponse):
+class GetDeviceEventsOutputEventNetworkInfoNfm(ActionOutput):
     direction: str | None = OutputField(example_values=["Outgoing connection from"])
     protocol: str | None = OutputField(example_values=["TCP"])
 
 
-class GetDeviceEventsOutputEventNetworkInfoParentIdentity(APIResponse):
+class GetDeviceEventsOutputEventNetworkInfoParentIdentity(ActionOutput):
     md5: str | None = OutputField(example_values=["b3581f426dc500a51091cdd5bacf0454"])
     sha1: str | None = OutputField(
         example_values=[
@@ -238,14 +242,14 @@ class GetDeviceEventsOutputEventNetworkInfoParentIdentity(APIResponse):
     )
 
 
-class GetDeviceEventsOutputEventNetworkInfoParent(APIResponse):
+class GetDeviceEventsOutputEventNetworkInfoParent(ActionOutput):
     disposition: str | None = OutputField(example_values=["Clean"])
     file_name: str | None = OutputField(example_values=["iexplore.exe"])
     identity: GetDeviceEventsOutputEventNetworkInfoParentIdentity | None = None
     process_id: int | None = OutputField(example_values=[3136])
 
 
-class GetDeviceEventsOutputEventNetworkInfo(APIResponse):
+class GetDeviceEventsOutputEventNetworkInfo(ActionOutput):
     dirty_url: str | None = OutputField(
         example_values=["http://dak1otavola1ndos.com/h/index.php"]
     )
@@ -257,7 +261,7 @@ class GetDeviceEventsOutputEventNetworkInfo(APIResponse):
     remote_port: int | None = OutputField(example_values=[443])
 
 
-class GetDeviceEventsOutputEventScan(APIResponse):
+class GetDeviceEventsOutputEventScan(ActionOutput):
     clean: bool | None = OutputField(example_values=[True])
     description: str | None = OutputField(
         example_values=["C:\\Program Files\\DVD Maker"]
@@ -268,7 +272,7 @@ class GetDeviceEventsOutputEventScan(APIResponse):
     scanned_processes: int | None = OutputField(example_values=[0])
 
 
-class GetDeviceEventsOutputEventTactic(APIResponse):
+class GetDeviceEventsOutputEventTactic(ActionOutput):
     description: str | None = OutputField(
         example_values=[
             "<p>The adversary is trying to avoid being detected.</p>\n\n<p>Defense Evasion consists of techniques that adversaries use to avoid detection throughout their compromise. Techniques used for defense evasion include uninstalling/disabling security software or obfuscating/encrypting data and scripts. Adversaries also leverage and abuse trusted processes to hide and masquerade their malware. Other tactics' techniques are cross-listed here when those techniques include the added benefit of subverting defenses.</p>\n"
@@ -282,7 +286,7 @@ class GetDeviceEventsOutputEventTactic(APIResponse):
     name: str | None = OutputField(example_values=["Defense Evasion"])
 
 
-class GetDeviceEventsOutputEventTechnique(APIResponse):
+class GetDeviceEventsOutputEventTechnique(ActionOutput):
     data_sources: list[str] | None = OutputField(
         example_values=[
             "File: File Content, File: File Metadata, File: File Creation, Process: Process Creation, Command: Command Execution, Command: Command Execution"
@@ -305,7 +309,7 @@ class GetDeviceEventsOutputEventTechnique(APIResponse):
     tactics_names: list[str] | None = OutputField(example_values=["Defense Evasion"])
 
 
-class GetDeviceEventsOutputEventThreatHuntingTactic(APIResponse):
+class GetDeviceEventsOutputEventThreatHuntingTactic(ActionOutput):
     description: str | None = OutputField(
         example_values=[
             "<p>The adversary is trying to avoid being detected.</p>\n\n<p>Defense Evasion consists of techniques that adversaries use to avoid detection throughout their compromise. Techniques used for defense evasion include uninstalling/disabling security software or obfuscating/encrypting data and scripts. Adversaries also leverage and abuse trusted processes to hide and masquerade their malware. Other tactics' techniques are cross-listed here when those techniques include the added benefit of subverting defenses.</p>\n"
@@ -319,7 +323,7 @@ class GetDeviceEventsOutputEventThreatHuntingTactic(APIResponse):
     name: str | None = OutputField(example_values=["Defense Evasion"])
 
 
-class GetDeviceEventsOutputEventThreatHuntingTechnique(APIResponse):
+class GetDeviceEventsOutputEventThreatHuntingTechnique(ActionOutput):
     data_sources: list[str] | None = OutputField(
         example_values=[
             "File: File Content, File: File Metadata, File: File Creation, Process: Process Creation, Command: Command Execution, Command: Command Execution"
@@ -342,7 +346,7 @@ class GetDeviceEventsOutputEventThreatHuntingTechnique(APIResponse):
     tactics_names: list[str] | None = OutputField(example_values=["Defense Evasion"])
 
 
-class GetDeviceEventsOutputEventThreatHunting(APIResponse):
+class GetDeviceEventsOutputEventThreatHunting(ActionOutput):
     incident_end_time: int | None = OutputField(example_values=[1621498185])
     incident_hunt_guid: str | None = OutputField(
         example_values=["00712651-e534-4851-ac6d-d4017f9c1714"]
@@ -369,7 +373,7 @@ class GetDeviceEventsOutputEventThreatHunting(APIResponse):
     techniques: list[GetDeviceEventsOutputEventThreatHuntingTechnique] | None = None
 
 
-class GetDeviceEventsOutputEventVulnerability(APIResponse):
+class GetDeviceEventsOutputEventVulnerability(ActionOutput):
     cve: str | None = OutputField(example_values=["CVE-2015-7204"])
     name: str | None = OutputField(example_values=["Mozilla Firefox"])
     score: str | None = OutputField(example_values=["6.8"])
@@ -381,12 +385,21 @@ class GetDeviceEventsOutputEventVulnerability(APIResponse):
     version: str | None = OutputField(example_values=["41.0"])
 
 
-class GetDeviceEventsOutputEvent(APIResponse):
-    cloud_ioc: GetDeviceEventsOutputEventCloudIoc | None = None
-    computer: GetDeviceEventsOutputEventComputer | None = None
+def _attack_ids_for_validation(value: object) -> object:
+    # Cisco can return bare ATT&CK IDs. Validate them as ID-only objects in
+    # the copied payload so the SDK can keep the existing object datapaths.
+    if isinstance(value, list):
+        return [
+            {"external_id": item} if isinstance(item, str) else item for item in value
+        ]
+    return value
+
+
+class GetDeviceEventsOutputEvent(ActionOutput):
     event_type: str | None = OutputField(
         example_values=["Uninstall"], column_name="Event Type"
     )
+    computer: GetDeviceEventsOutputEventComputer | None = None
     id: int | None = OutputField(example_values=[17965765], column_name="ID")
     connector_guid: str | None = OutputField(
         example_values=["71841cfb-1892-46b5-b7d7-b18d068246b4"],
@@ -399,6 +412,7 @@ class GetDeviceEventsOutputEvent(APIResponse):
     detection_id: str | None = OutputField(
         example_values=["6812581201115613122"], column_name="Detection ID"
     )
+    cloud_ioc: GetDeviceEventsOutputEventCloudIoc | None = None
     event_type_id: int | None = OutputField(example_values=[553648166])
     file: GetDeviceEventsOutputEventFile | None = None
     group_guids: list[str] | None = OutputField(
@@ -410,15 +424,23 @@ class GetDeviceEventsOutputEvent(APIResponse):
     severity: str | None = OutputField(example_values=["Medium"])
     start_date: str | None = OutputField(example_values=["2016-09-22T19:39:33+00:00"])
     start_timestamp: int | None = OutputField(example_values=[1474573173])
-    tactics: list[GetDeviceEventsOutputEventTactic] | None = None
-    techniques: list[GetDeviceEventsOutputEventTechnique] | None = None
+    tactics: Annotated[
+        list[GetDeviceEventsOutputEventTactic] | None,
+        BeforeValidator(_attack_ids_for_validation),
+    ] = None
+    techniques: Annotated[
+        list[GetDeviceEventsOutputEventTechnique] | None,
+        BeforeValidator(_attack_ids_for_validation),
+    ] = None
     threat_hunting: GetDeviceEventsOutputEventThreatHunting | None = None
     timestamp: int | None = OutputField(example_values=[1586178230])
     timestamp_nanoseconds: int | None = OutputField(example_values=[619724887])
     vulnerabilities: list[GetDeviceEventsOutputEventVulnerability] | None = None
 
 
-class GetDeviceEventsOutputMetadataLink(APIResponse):
+class GetDeviceEventsOutputMetadataLink(ActionOutput):
+    prev: str | None = OutputField(cef_types=["url"])
+    last: str | None = OutputField(cef_types=["url"])
     next: str | None = OutputField(
         cef_types=["url"],
         example_values=[
@@ -433,21 +455,24 @@ class GetDeviceEventsOutputMetadataLink(APIResponse):
     )
 
 
-class GetDeviceEventsOutputMetadataResult(APIResponse):
+class GetDeviceEventsOutputMetadataResult(ActionOutput):
     current_item_count: int | None = OutputField(example_values=[10])
     index: int | None = OutputField(example_values=[0])
     items_per_page: int | None = OutputField(example_values=[10])
     total: int | None = OutputField(example_values=[14595])
 
 
-class GetDeviceEventsOutputMetadata(APIResponse):
-    links: GetDeviceEventsOutputMetadataLink | None = None
-    results: GetDeviceEventsOutputMetadataResult | None = None
+class GetDeviceEventsOutputMetadata(ActionOutput):
+    links: CopyForValidation[GetDeviceEventsOutputMetadataLink | None] = None
+    results: CopyForValidation[GetDeviceEventsOutputMetadataResult | None] = None
 
 
-class GetDeviceEventsOutput(APIResponse):
-    events: list[GetDeviceEventsOutputEvent] | None = None
-    metadata: GetDeviceEventsOutputMetadata | None = None
+# Event payload fields vary by event subtype. Cisco Secure Endpoint API v1 docs
+# provide examples but no complete schema for all subtypes. Keep known fields
+# typed while preserving Cisco fields from event payloads that are not modeled.
+class GetDeviceEventsOutput(PermissiveActionOutput):
+    events: CopyForValidation[list[GetDeviceEventsOutputEvent] | None] = None
+    metadata: CopyForValidation[GetDeviceEventsOutputMetadata | None] = None
     version: str | None = OutputField(example_values=["v1.2.0"])
 
 
@@ -461,9 +486,13 @@ def get_device_events(
     asset: Asset,
 ) -> GetDeviceEventsOutput:
     """Retrieve all matching events, starting at the requested offset."""
-    query = params.model_dump(exclude_none=True)
-    with get_client(asset) as client:
-        response = paginate(client, "/v1/events", params=query)
-    response["events"] = response.pop("data")
-    soar.set_summary(GetDeviceEventsSummary(total_events=len(response["events"])))
-    return GetDeviceEventsOutput.model_validate(response)
+    try:
+        query = params.model_dump(exclude_none=True)
+        with get_client(asset) as client:
+            response = paginate(client, "/v1/events", params=query)
+        response["events"] = response.pop("data")
+        soar.set_summary(GetDeviceEventsSummary(total_events=len(response["events"])))
+        return GetDeviceEventsOutput.model_validate(response)
+    except ActionFailure as exc:
+        exc.set_action_name("get device events")
+        return failed_action_result(params, str(exc))

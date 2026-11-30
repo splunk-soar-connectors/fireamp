@@ -12,13 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
-from soar_sdk.action_results import OutputField
+from soar_sdk.action_results import ActionOutput, OutputField, PermissiveActionOutput
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client
-from ..helpers import isolation
-from ..models import APIResponse
+from ..helpers import CopyForValidation, failed_action_result, isolation
 
 
 # Legacy scalar action_result.data/summary paths are inapplicable: the SDK
@@ -32,7 +32,7 @@ class UnquarantineDeviceParams(Params):
     )
 
 
-class UnquarantineDeviceOutputData(APIResponse):
+class UnquarantineDeviceOutputData(ActionOutput):
     available: bool | None = None
     comment: str | None = None
     isolated_by: str | None = OutputField(
@@ -42,25 +42,30 @@ class UnquarantineDeviceOutputData(APIResponse):
     unlock_code: str | None = None
 
 
-class UnquarantineDeviceOutputMetadataLink(APIResponse):
+class UnquarantineDeviceOutputMetadataLink(ActionOutput):
     self: str | None = None
 
 
-class UnquarantineDeviceOutputMetadata(APIResponse):
+class UnquarantineDeviceOutputMetadata(ActionOutput):
     links: UnquarantineDeviceOutputMetadataLink | None = None
 
 
-class UnquarantineDeviceOutput(APIResponse):
-    data: UnquarantineDeviceOutputData | None = None
+# Cisco documents a DELETE response and says it returns the GET isolation
+# result, which includes CCMS fields. Preserve those and empty acknowledgements.
+class UnquarantineDeviceOutput(PermissiveActionOutput):
     version: str | None = OutputField(column_name="Version")
-    metadata: UnquarantineDeviceOutputMetadata | None = None
+    data: CopyForValidation[UnquarantineDeviceOutputData | None] = None
+    metadata: CopyForValidation[UnquarantineDeviceOutputMetadata | None] = None
 
 
 def unquarantine_device(
     params: UnquarantineDeviceParams, soar: SOARClient, asset: Asset
 ) -> UnquarantineDeviceOutput:
     """Stop endpoint isolation."""
-    with get_client(asset) as client:
-        response = isolation(client, params.connector_guid, start=False)
+    try:
+        with get_client(asset) as client:
+            response = isolation(client, params.connector_guid, start=False)
+    except ActionFailure as exc:
+        return failed_action_result(params, str(exc), error=exc)
     soar.set_message(f"Success: stop quarantine on {params.connector_guid}")
     return UnquarantineDeviceOutput.model_validate(response)

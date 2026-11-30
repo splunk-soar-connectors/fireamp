@@ -13,12 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import DUPLICATE_FILE_HASH, get_client, request_json
-from ..helpers import file_list_guid
-from ..models import APIResponse
+from ..helpers import failed_action_result, file_list_guid
 
 # A duplicate hash supplies no API object. Return its message without a
 # fabricated string data row; normal responses use the declared object schema.
@@ -43,7 +43,7 @@ class AddListitemParams(Params):
     )
 
 
-class AddListitemOutputDataLink(APIResponse):
+class AddListitemOutputDataLink(ActionOutput):
     file_list: str | None = OutputField(
         example_values=[
             "https://api.amp.sourcefire.com/v1/file_lists/93265c88-0b72-40eb-8187-7fc58b5e31f8"
@@ -52,7 +52,8 @@ class AddListitemOutputDataLink(APIResponse):
     )
 
 
-class AddListitemOutputData(APIResponse):
+class AddListitemOutputData(ActionOutput):
+    description: str | None = None
     links: AddListitemOutputDataLink | None = None
     sha256: str | None = OutputField(
         example_values=[
@@ -66,7 +67,8 @@ class AddListitemOutputData(APIResponse):
     )
 
 
-class AddListitemOutputMetadataLink(APIResponse):
+class AddListitemOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(
         example_values=[
             "https://api.amp.sourcefire.com/v1/file_lists/93265c88-0b72-40eb-8187-7fc58b5e31f8/files/f69fc2fd5bd864916a3285f9e3a691f6f060d430d251d18944ce3e69066d04b7"
@@ -74,11 +76,19 @@ class AddListitemOutputMetadataLink(APIResponse):
     )
 
 
-class AddListitemOutputMetadata(APIResponse):
+class AddListitemOutputMetadataResult(ActionOutput):
+    current_item_count: int | None = None
+    index: int | None = None
+    items_per_page: int | None = None
+    total: int | None = None
+
+
+class AddListitemOutputMetadata(ActionOutput):
     links: AddListitemOutputMetadataLink | None = None
+    results: AddListitemOutputMetadataResult | None = None
 
 
-class AddListitemOutput(APIResponse):
+class AddListitemOutput(ActionOutput):
     data: AddListitemOutputData | None = None
     metadata: AddListitemOutputMetadata | None = None
     version: str | None = OutputField(example_values=["v1.2.0"])
@@ -92,19 +102,24 @@ def add_listitem(
     params: AddListitemParams, soar: SOARClient[AddListitemSummary], asset: Asset
 ) -> list[AddListitemOutput]:
     """File successfully added."""
-    with get_client(asset) as client:
-        file_list = file_list_guid(
-            client, params.file_list_guid, params.name, params.type
-        )
-        response = request_json(
-            client,
-            f"/v1/file_lists/{file_list}/files/{params.hash}",
-            method="POST",
-            allow_duplicate=True,
-        )
-    soar.set_summary(AddListitemSummary(file_added=True))
-    soar.set_message("File successfully added")
-    if response is None:
-        soar.set_message(DUPLICATE_FILE_HASH)
-        return []
-    return [AddListitemOutput.model_validate(response)]
+    try:
+        with get_client(asset) as client:
+            file_list = file_list_guid(
+                client, params.file_list_guid, params.name, params.type
+            )
+            response = request_json(
+                client,
+                f"/v1/file_lists/{file_list}/files/{params.hash}",
+                method="POST",
+                allow_duplicate=True,
+                check_errors=True,
+            )
+        soar.set_summary(AddListitemSummary(file_added=True))
+        soar.set_message("File successfully added")
+        if response is None:
+            soar.set_message(DUPLICATE_FILE_HASH)
+            return []
+        return [AddListitemOutput.model_validate(response)]
+    except ActionFailure as exc:
+        exc.set_action_name("add listitem")
+        return failed_action_result(params, str(exc))

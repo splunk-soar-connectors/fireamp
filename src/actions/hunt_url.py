@@ -13,53 +13,58 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
-from soar_sdk.params import Param
+from soar_sdk.exceptions import ActionFailure
+from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client
-from ..helpers import hunt
-from ..models import APIResponse
-from ..params import FireAMPParams
+from ..helpers import failed_action_result, hunt
 
 
-class HuntUrlParams(FireAMPParams):
+class HuntUrlParams(Params):
+    # Keep the searched value visible even when the API returns no devices.
     url: str = Param(
         description="URL to hunt", primary=True, cef_types=["url"], column_name="URL"
     )
 
 
-class HuntUrlOutputDataLink(APIResponse):
+class HuntUrlOutputDataLink(ActionOutput):
     computer: str | None = OutputField(cef_types=["url"])
     group: str | None = OutputField(cef_types=["url"])
     trajectory: str | None = OutputField(cef_types=["url"])
 
 
-class HuntUrlOutputData(APIResponse):
+class HuntUrlOutputData(ActionOutput):
+    url: str | None = OutputField(cef_types=["url"])
     active: bool | None = OutputField(column_name="Active")
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"
     )
     hostname: str | None = OutputField(cef_types=["host name"], column_name="Host Name")
     links: HuntUrlOutputDataLink | None = None
+    windows_processor_id: str | None = None
 
 
-class HuntUrlOutputMetadataLink(APIResponse):
+class HuntUrlOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
+    prev: str | None = OutputField(cef_types=["url"])
+    last: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(cef_types=["url"])
 
 
-class HuntUrlOutputMetadataResult(APIResponse):
+class HuntUrlOutputMetadataResult(ActionOutput):
     current_item_count: int | None = None
     index: int | None = None
     items_per_page: int | None = None
     total: int | None = None
 
 
-class HuntUrlOutputMetadata(APIResponse):
+class HuntUrlOutputMetadata(ActionOutput):
     links: HuntUrlOutputMetadataLink | None = None
     results: HuntUrlOutputMetadataResult | None = None
 
 
-class HuntUrlOutput(APIResponse):
+class HuntUrlOutput(ActionOutput):
     data: list[HuntUrlOutputData] | None = None
     metadata: HuntUrlOutputMetadata | None = None
     version: str | None = None
@@ -73,7 +78,11 @@ def hunt_url(
     params: HuntUrlParams, soar: SOARClient[HuntUrlSummary], asset: Asset
 ) -> HuntUrlOutput:
     """Find endpoints with matching activity."""
-    with get_client(asset) as client:
-        response = hunt(client, params.url)
-    soar.set_summary(HuntUrlSummary(device_count=len(response["data"])))
-    return HuntUrlOutput.model_validate(response)
+    try:
+        with get_client(asset) as client:
+            response = hunt(client, params.url)
+        soar.set_summary(HuntUrlSummary(device_count=len(response["data"])))
+        return HuntUrlOutput.model_validate(response)
+    except ActionFailure as exc:
+        exc.set_action_name("hunt url")
+        return failed_action_result(params, str(exc))

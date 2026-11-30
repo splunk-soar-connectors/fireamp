@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from soar_sdk import logging
+from soar_sdk.exceptions import ActionFailure
 
 from .asset import Asset
 from .client import get_client, request_json
@@ -21,5 +22,9 @@ def test_connectivity(asset: Asset) -> None:
     """Verify the configured Cisco Secure Endpoint credentials."""
     logging.progress("Testing asset connectivity")
     with get_client(asset) as client:
-        request_json(client, "/v1/version")
+        response = request_json(client, "/v1/version")
+        if not response or not response.get("version"):
+            raise ActionFailure(
+                "Invalid response from Secure Endpoint: version was not returned"
+            )
     logging.progress("Test Connectivity Passed")

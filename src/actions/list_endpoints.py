@@ -12,12 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
-from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.action_results import ActionOutput, OutputField, PermissiveActionOutput
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Params
 
 from ..asset import Asset
 from ..client import get_client, paginate
-from ..models import APIResponse
+from ..helpers import CopyForValidation, failed_action_result
 
 
 class ListEndpointsParams(Params):
@@ -28,12 +29,12 @@ class ListEndpointsParams(Params):
 # Secure Endpoint returns arrays, represented by standard SDK list fields.
 
 
-class ListEndpointsOutputDataIsolation(APIResponse):
+class ListEndpointsOutputDataIsolation(ActionOutput):
     available: bool | None = OutputField(example_values=[False])
     status: str | None = OutputField(example_values=["not_isolated"])
 
 
-class ListEndpointsOutputDataLink(APIResponse):
+class ListEndpointsOutputDataLink(ActionOutput):
     computer: str | None = None
     group: str | None = OutputField(cef_types=["url"])
     trajectory: str | None = OutputField(
@@ -43,21 +44,42 @@ class ListEndpointsOutputDataLink(APIResponse):
     )
 
 
-class ListEndpointsOutputDataNetworkAddress(APIResponse):
+class ListEndpointsOutputDataNetworkAddress(ActionOutput):
     ip: str | None = OutputField(cef_types=["ip"], column_name="IP")
     mac: str | None = OutputField(cef_types=["mac address"])
 
 
-class ListEndpointsOutputDataOrbital(APIResponse):
+class ListEndpointsOutputDataOrbital(ActionOutput):
     status: str | None = OutputField(example_values=["not_enabled"])
 
 
-class ListEndpointsOutputDataPolicy(APIResponse):
+class ListEndpointsOutputDataPolicy(ActionOutput):
     guid: str | None = None
     name: str | None = None
 
 
-class ListEndpointsOutputData(APIResponse):
+class ListEndpointsOutputDataGroup(ActionOutput):
+    guid: str | None = None
+    name: str | None = None
+
+
+class ListEndpointsOutputDataBpSignature(ActionOutput):
+    version: str | None = None
+    last_updated: str | None = None
+
+
+class ListEndpointsOutputDataHostFirewall(ActionOutput):
+    configuration_guid: str | None = None
+    configuration_name: str | None = None
+    status: str | None = None
+
+
+class ListEndpointsOutputData(ActionOutput):
+    os_version: str | None = None
+    groups: list[ListEndpointsOutputDataGroup] | None = None
+    faults: list[str] | None = None
+    bp_signature: ListEndpointsOutputDataBpSignature | None = None
+    host_firewall: ListEndpointsOutputDataHostFirewall | None = None
     active: bool | None = OutputField(column_name="Active")
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"
@@ -82,25 +104,30 @@ class ListEndpointsOutputData(APIResponse):
     windows_processor_id: str | None = OutputField(example_values=["8e03697a1d25bf4"])
 
 
-class ListEndpointsOutputMetadataLink(APIResponse):
+class ListEndpointsOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
+    prev: str | None = OutputField(cef_types=["url"])
+    last: str | None = OutputField(cef_types=["url"])
     self: str | None = None
 
 
-class ListEndpointsOutputMetadataResult(APIResponse):
+class ListEndpointsOutputMetadataResult(ActionOutput):
     current_item_count: int | None = None
     index: int | None = None
     items_per_page: int | None = None
     total: int | None = None
 
 
-class ListEndpointsOutputMetadata(APIResponse):
+class ListEndpointsOutputMetadata(ActionOutput):
     links: ListEndpointsOutputMetadataLink | None = None
-    results: ListEndpointsOutputMetadataResult | None = None
+    results: CopyForValidation[ListEndpointsOutputMetadataResult | None] = None
 
 
-class ListEndpointsOutput(APIResponse):
-    data: list[ListEndpointsOutputData] | None = None
-    metadata: ListEndpointsOutputMetadata | None = None
+# Cisco documents computer fields, but responses may include additional
+# OS- or connector-specific fields. Preserve them in the raw rows.
+class ListEndpointsOutput(PermissiveActionOutput):
+    data: CopyForValidation[list[ListEndpointsOutputData] | None] = None
+    metadata: CopyForValidation[ListEndpointsOutputMetadata | None] = None
     version: str | None = None
 
 
@@ -112,8 +139,16 @@ def list_endpoints(
     params: ListEndpointsParams, soar: SOARClient[ListEndpointsSummary], asset: Asset
 ) -> ListEndpointsOutput:
     """List every endpoint connected to FireAMP."""
-    with get_client(asset) as client:
-        response = paginate(client, "/v1/computers")
+    soar.set_summary(ListEndpointsSummary(total_endpoints=0))
+    try:
+        with get_client(asset) as client:
+            response = paginate(client, "/v1/computers")
+    except ActionFailure as exc:
+        return failed_action_result(
+            params,
+            str(exc),
+            summary=ListEndpointsSummary(total_endpoints=0),
+        )
     total = (
         response.get("metadata", {})
         .get("results", {})

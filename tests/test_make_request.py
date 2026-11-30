@@ -9,9 +9,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import json
+from pathlib import Path
 
-import httpx
+import httpx2 as httpx
 import pytest
+
+
+def test_body_parameter_help_documents_supported_formats():
+    documentation = (
+        Path(__file__).parent.parent / "manual_readme_content.md"
+    ).read_text()
+    assert "JSON is validated" in documentation
+    assert "For form or text" in documentation
 
 
 @pytest.mark.parametrize(
@@ -116,7 +125,7 @@ def test_invalid_generic_inputs_fail_before_sending(mock_api, run_action, parame
 
 
 def test_redirect_is_returned_without_forwarding_credentials(mock_api, run_action):
-    requests, _ = mock_api(
+    requests, options = mock_api(
         lambda request: httpx.Response(
             302, headers={"Location": "https://other.example/"}
         )
@@ -125,6 +134,8 @@ def test_redirect_is_returned_without_forwarding_credentials(mock_api, run_actio
     assert result.get_status()
     assert result.get_data()[0]["status_code"] == 302
     assert len(requests) == 1
+    assert options[-1]["timeout"] == 30
+    assert options[-1]["follow_redirects"] is False
 
 
 def test_timeout_is_reported_as_action_failure(mock_api, run_action):

@@ -12,13 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
-from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.action_results import ActionOutput, ActionResult, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, request_json
-from ..helpers import guid
-from ..models import APIResponse
+from ..helpers import failed_action_result, guid
 
 
 class DisallowHashParams(Params):
@@ -35,11 +35,13 @@ class DisallowHashParams(Params):
     )
 
 
-class DisallowHashOutputData(APIResponse):
+class DisallowHashOutputData(ActionOutput):
     description: str | None = None
+    sha256: str | None = OutputField(cef_types=["hash", "sha256"])
 
 
-class DisallowHashOutputMetadataLink(APIResponse):
+class DisallowHashOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(
         cef_types=["url"],
         example_values=[
@@ -48,11 +50,19 @@ class DisallowHashOutputMetadataLink(APIResponse):
     )
 
 
-class DisallowHashOutputMetadata(APIResponse):
+class DisallowHashOutputMetadataResult(ActionOutput):
+    current_item_count: int | None = None
+    index: int | None = None
+    items_per_page: int | None = None
+    total: int | None = None
+
+
+class DisallowHashOutputMetadata(ActionOutput):
     links: DisallowHashOutputMetadataLink | None = None
+    results: DisallowHashOutputMetadataResult | None = None
 
 
-class DisallowHashOutput(APIResponse):
+class DisallowHashOutput(ActionOutput):
     data: DisallowHashOutputData | None = None
     metadata: DisallowHashOutputMetadata | None = None
     version: str | None = OutputField(example_values=["v1.2.0"])
@@ -66,15 +76,36 @@ def disallow_hash(
     params: DisallowHashParams, soar: SOARClient[DisallowHashSummary], asset: Asset
 ) -> list[DisallowHashOutput]:
     """Remove a hash from the specified file list."""
-    file_list = guid(params.file_list_guid, "file_list_guid")
+    try:
+        file_list = guid(params.file_list_guid, "file_list_guid")
+    except ActionFailure as exc:
+        exc.set_action_name("disallow hash")
+        return failed_action_result(params, str(exc))
     soar.set_summary(DisallowHashSummary(file_removed_from_list=False))
-    with get_client(asset) as client:
-        response = request_json(
-            client,
-            f"/v1/file_lists/{file_list}/files/{params.hash}",
-            method="DELETE",
-            allow_duplicate=False,
+    try:
+        with get_client(asset) as client:
+            response = request_json(
+                client,
+                f"/v1/file_lists/{file_list}/files/{params.hash}",
+                method="DELETE",
+                allow_duplicate=False,
+                check_errors=True,
+            )
+    except ActionFailure as exc:
+        return failed_action_result(
+            params,
+            str(exc),
+            summary=DisallowHashSummary(file_removed_from_list=False),
+            error=exc,
         )
-    soar.set_summary(DisallowHashSummary(file_removed_from_list=True))
-    soar.set_message("Hash removed from list")
+    summary = DisallowHashSummary(file_removed_from_list=True)
+    message = "Hash removed from list"
+    if not response:
+        # A 204 has no fields to validate. Retain the legacy empty result row.
+        result = ActionResult(True, message, params.model_dump())
+        result.add_data({})
+        result.set_summary(summary.model_dump())
+        return result
+    soar.set_summary(summary)
+    soar.set_message(message)
     return [DisallowHashOutput.model_validate(response)]

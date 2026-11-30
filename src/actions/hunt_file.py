@@ -13,20 +13,20 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
-from soar_sdk.params import Param
+from soar_sdk.exceptions import ActionFailure
+from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client
-from ..helpers import hunt
-from ..models import APIResponse
-from ..params import FireAMPParams
+from ..helpers import failed_action_result, hunt
 
 
-class HuntFileParams(FireAMPParams):
+class HuntFileParams(Params):
     hash: str = Param(
         description="SHA256 of file to hunt",
         primary=True,
         cef_types=["hash", "sha256"],
+        # Keep the searched value visible even when the API returns no devices.
         column_name="SHA256 Hash",
     )
     check_execution: bool | None = Param(
@@ -34,14 +34,14 @@ class HuntFileParams(FireAMPParams):
     )
 
 
-class HuntFileOutputDataFileExecutionDetail(APIResponse):
+class HuntFileOutputDataFileExecutionDetail(ActionOutput):
     executed: bool | None = None
     file_name: str | None = OutputField(cef_types=["file path"])
     file_path: str | None = OutputField(cef_types=["file name"])
     message: str | None = OutputField(column_name="File Execution Details")
 
 
-class HuntFileOutputDataLink(APIResponse):
+class HuntFileOutputDataLink(ActionOutput):
     computer: str | None = OutputField(cef_types=["url"])
     group: str | None = OutputField(cef_types=["url"])
     trajectory: str | None = OutputField(
@@ -51,7 +51,8 @@ class HuntFileOutputDataLink(APIResponse):
     )
 
 
-class HuntFileOutputData(APIResponse):
+class HuntFileOutputData(ActionOutput):
+    hash: str | None = OutputField(cef_types=["hash", "sha256"])
     active: bool | None = OutputField(column_name="Active")
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"
@@ -62,23 +63,26 @@ class HuntFileOutputData(APIResponse):
     windows_processor_id: str | None = OutputField(example_values=["04ba26ed5813f97"])
 
 
-class HuntFileOutputMetadataLink(APIResponse):
+class HuntFileOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
+    prev: str | None = OutputField(cef_types=["url"])
+    last: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(cef_types=["url"])
 
 
-class HuntFileOutputMetadataResult(APIResponse):
+class HuntFileOutputMetadataResult(ActionOutput):
     current_item_count: int | None = None
     index: int | None = None
     items_per_page: int | None = None
     total: int | None = None
 
 
-class HuntFileOutputMetadata(APIResponse):
+class HuntFileOutputMetadata(ActionOutput):
     links: HuntFileOutputMetadataLink | None = None
     results: HuntFileOutputMetadataResult | None = None
 
 
-class HuntFileOutput(APIResponse):
+class HuntFileOutput(ActionOutput):
     data: list[HuntFileOutputData] | None = None
     metadata: HuntFileOutputMetadata | None = None
     version: str | None = None
@@ -92,9 +96,13 @@ def hunt_file(
     params: HuntFileParams, soar: SOARClient[HuntFileSummary], asset: Asset
 ) -> HuntFileOutput:
     """Find endpoints with matching activity."""
-    with get_client(asset) as client:
-        response = hunt(
-            client, params.hash, check_execution=bool(params.check_execution)
-        )
-    soar.set_summary(HuntFileSummary(device_count=len(response["data"])))
-    return HuntFileOutput.model_validate(response)
+    try:
+        with get_client(asset) as client:
+            response = hunt(
+                client, params.hash, check_execution=bool(params.check_execution)
+            )
+        soar.set_summary(HuntFileSummary(device_count=len(response["data"])))
+        return HuntFileOutput.model_validate(response)
+    except ActionFailure as exc:
+        exc.set_action_name("hunt file")
+        return failed_action_result(params, str(exc))

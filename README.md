@@ -33,6 +33,12 @@ Query Cisco FireAMP endpoints and investigate endpoint activity
 - If Base URL is not provided, **https://api.amp.sourcefire.com/** will be used as the Base URL by
   default.
 
+#### Named actions
+
+The dedicated FireAMP actions, including **Test Connectivity**, use a 60-second request timeout and
+follow HTTP redirects. **Make Request** does not follow redirects and uses a 30-second timeout by
+default; its timeout can be changed with the `timeout` input.
+
 #### Make request
 
 Use **make request** for Secure Endpoint API endpoints without a dedicated action. Requests use
@@ -77,6 +83,10 @@ and technique array fields use item recommendation paths ending in `.*`. Isolati
 a boolean. Invalid legacy object paths and summaries that the actions never produced are omitted.
 The source comments and contract tests identify those corrections.
 
+**Get device trajectory** reports the number of returned events in `total_trajectories`; the legacy
+version counted response envelope keys. Empty **list filelists** results and duplicate **add listitem**
+responses return no data rows. The SDK connectivity action identifier is `test_connectivity`.
+
 `executed_only` remains a legacy input for **get device trajectory** and does not filter results.
 `limit` controls the API page size for named paginated actions; they collect all available pages.
 
@@ -93,7 +103,12 @@ VARIABLE | REQUIRED | TYPE | DESCRIPTION
 ### Supported Actions
 
 [test connectivity](#action-test-connectivity) - Verify the configured Cisco Secure Endpoint credentials. <br>
-[make request](#action-make-request) - Call a Secure Endpoint API path using the asset's credentials. <br>
+[make request](#action-make-request) - Call Secure Endpoint and return its HTTP status and raw response body.
+
+HTTP 4xx and 5xx responses are returned as data; check `status_code` to
+determine whether the API operation succeeded. The request body accepts
+JSON, text, or encoded form data; set the appropriate Content-Type header.
+The response body is returned as text. <br>
 [list endpoints](#action-list-endpoints) - List all of the endpoints connected to FireAMP <br>
 [hunt file](#action-hunt-file) - Search for a file matching a SHA256 hash across all endpoints <br>
 [hunt ip](#action-hunt-ip) - Search for a given IP <br>
@@ -109,7 +124,7 @@ VARIABLE | REQUIRED | TYPE | DESCRIPTION
 [block hash](#action-block-hash) - Add a file hash (sha256 only) to a file list specified by GUID <br>
 [unblock hash](#action-unblock-hash) - Remove a file hash (sha256 only) from a file list specified by GUID <br>
 [allow hash](#action-allow-hash) - Add a file hash (sha256 only) to a file list specified by GUID <br>
-[disallow hash](#action-disallow-hash) - Remove all sha256 file hashes from a file list specified by GUID <br>
+[disallow hash](#action-disallow-hash) - Remove one SHA-256 file hash from a file list specified by GUID <br>
 [list filelists](#action-list-filelists) - List all of the File Lists (application blocking & simple custom detections) in FireAMP <br>
 [get filelist](#action-get-filelist) - Get all of the hashes in a File List in FireAMP. Lists can be retrieved by UUID, or file list name and type <br>
 [remove listitem](#action-remove-listitem) - Removes file hash from file list <br>
@@ -142,7 +157,12 @@ summary.total_objects_successful | numeric | | 1 |
 
 ## action: 'make request'
 
-Call a Secure Endpoint API path using the asset's credentials.
+Call Secure Endpoint and return its HTTP status and raw response body.
+
+HTTP 4xx and 5xx responses are returned as data; check `status_code` to
+determine whether the API operation succeeded. The request body accepts
+JSON, text, or encoded form data; set the appropriate Content-Type header.
+The response body is returned as text.
 
 Type: **generic** <br>
 Read only: **False**
@@ -196,6 +216,15 @@ DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 --------- | ---- | -------- | --------------
 action_result.status | string | | success failure |
 action_result.message | string | | |
+action_result.data.\*.data.\*.os_version | string | | |
+action_result.data.\*.data.\*.groups.\*.guid | string | | |
+action_result.data.\*.data.\*.groups.\*.name | string | | |
+action_result.data.\*.data.\*.faults.\* | string | | |
+action_result.data.\*.data.\*.bp_signature.version | string | | |
+action_result.data.\*.data.\*.bp_signature.last_updated | string | | |
+action_result.data.\*.data.\*.host_firewall.configuration_guid | string | | |
+action_result.data.\*.data.\*.host_firewall.configuration_name | string | | |
+action_result.data.\*.data.\*.host_firewall.status | string | | |
 action_result.data.\*.data.\*.active | boolean | | True False |
 action_result.data.\*.data.\*.connector_guid | string | `fireamp connector guid` | |
 action_result.data.\*.data.\*.connector_version | string | | |
@@ -219,6 +248,9 @@ action_result.data.\*.data.\*.orbital.status | string | | not_enabled |
 action_result.data.\*.data.\*.policy.guid | string | | |
 action_result.data.\*.data.\*.policy.name | string | | |
 action_result.data.\*.data.\*.windows_processor_id | string | | 8e03697a1d25bf4 |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | | |
 action_result.data.\*.metadata.results.current_item_count | numeric | | |
 action_result.data.\*.metadata.results.index | numeric | | |
@@ -251,6 +283,7 @@ action_result.status | string | | success failure |
 action_result.message | string | | |
 action_result.parameter.hash | string | `hash` `sha256` | |
 action_result.parameter.check_execution | boolean | | |
+action_result.data.\*.data.\*.hash | string | `hash` `sha256` | |
 action_result.data.\*.data.\*.active | boolean | | True False |
 action_result.data.\*.data.\*.connector_guid | string | `fireamp connector guid` | |
 action_result.data.\*.data.\*.file_execution_details.executed | boolean | | True False |
@@ -262,6 +295,9 @@ action_result.data.\*.data.\*.links.computer | string | `url` | |
 action_result.data.\*.data.\*.links.group | string | `url` | |
 action_result.data.\*.data.\*.links.trajectory | string | | https://api.amp.sourcefire.com/v1/computers/120da585-44f6-4b50-8d29-e5a87b7548a0/trajectory?q=ed01ebfbc9eb5bbea545af4d01bf5f1071661840480439c6e5babe8e080e41aa |
 action_result.data.\*.data.\*.windows_processor_id | string | | 04ba26ed5813f97 |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | |
 action_result.data.\*.metadata.results.current_item_count | numeric | | |
 action_result.data.\*.metadata.results.index | numeric | | |
@@ -299,6 +335,9 @@ action_result.data.\*.data.\*.links.computer | string | `url` | |
 action_result.data.\*.data.\*.links.group | string | `url` | |
 action_result.data.\*.data.\*.links.trajectory | string | `url` | |
 action_result.data.\*.data.\*.windows_processor_id | string | | 8792fb4e63d51a0 |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | |
 action_result.data.\*.metadata.results.current_item_count | numeric | | |
 action_result.data.\*.metadata.results.index | numeric | | |
@@ -329,12 +368,17 @@ DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 action_result.status | string | | success failure |
 action_result.message | string | | |
 action_result.parameter.url | string | `url` | |
+action_result.data.\*.data.\*.url | string | `url` | |
 action_result.data.\*.data.\*.active | boolean | | True False |
 action_result.data.\*.data.\*.connector_guid | string | `fireamp connector guid` | |
 action_result.data.\*.data.\*.hostname | string | `host name` | |
 action_result.data.\*.data.\*.links.computer | string | `url` | |
 action_result.data.\*.data.\*.links.group | string | `url` | |
 action_result.data.\*.data.\*.links.trajectory | string | `url` | |
+action_result.data.\*.data.\*.windows_processor_id | string | | |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | |
 action_result.data.\*.metadata.results.current_item_count | numeric | | |
 action_result.data.\*.metadata.results.index | numeric | | |
@@ -367,6 +411,9 @@ action_result.data.\*.data.\*.guid | string | | |
 action_result.data.\*.data.\*.links.group | string | `url` | |
 action_result.data.\*.data.\*.name | string | | |
 action_result.data.\*.data.\*.source | string | | |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | |
 action_result.data.\*.metadata.results.current_item_count | numeric | | |
 action_result.data.\*.metadata.results.index | numeric | | |
@@ -406,6 +453,7 @@ action_result.data.\*.data.\*.links.policy | string | `url` | |
 action_result.data.\*.data.\*.name | string | | |
 action_result.data.\*.data.\*.product | string | | |
 action_result.data.\*.data.\*.serial_number | numeric | | 23 |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.next | string | `url` | |
 action_result.data.\*.metadata.links.prev | string | `url` | |
 action_result.data.\*.metadata.links.self | string | | https://api.amp.sourcefire.com/v1/policies?name%5B%5D=windows |
@@ -444,8 +492,8 @@ action_result.parameter.policy_guid | string | | |
 action_result.parameter.policy_name | string | | |
 action_result.parameter.group_guid | string | | |
 action_result.parameter.group_name | string | | |
-action_result.data.\*.policy_changed | boolean | | True False |
 action_result.data.\*.policy_guid | string | | |
+action_result.data.\*.policy_changed | boolean | | True False |
 action_result.summary.policy_changed | boolean | | True False |
 action_result.summary.policy_guid | string | | |
 summary.total_objects | numeric | | 1 |
@@ -502,12 +550,12 @@ DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 action_result.status | string | | success failure |
 action_result.message | string | | |
 action_result.parameter.connector_guid | string | `fireamp connector guid` | |
+action_result.data.\*.version | string | | |
 action_result.data.\*.data.available | boolean | | True False |
 action_result.data.\*.data.comment | string | | |
 action_result.data.\*.data.isolated_by | string | | User |
 action_result.data.\*.data.status | string | | |
 action_result.data.\*.data.unlock_code | string | | |
-action_result.data.\*.version | string | | |
 action_result.data.\*.metadata.links.self | string | | |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
@@ -574,6 +622,15 @@ action_result.parameter.user | string | | |
 action_result.parameter.hostname | string | | |
 action_result.parameter.external_ip | string | `ip` | |
 action_result.parameter.internal_ip | string | `ip` | |
+action_result.data.\*.data.\*.os_version | string | | |
+action_result.data.\*.data.\*.groups.\*.guid | string | | |
+action_result.data.\*.data.\*.groups.\*.name | string | | |
+action_result.data.\*.data.\*.faults.\* | string | | |
+action_result.data.\*.data.\*.bp_signature.version | string | | |
+action_result.data.\*.data.\*.bp_signature.last_updated | string | | |
+action_result.data.\*.data.\*.host_firewall.configuration_guid | string | | |
+action_result.data.\*.data.\*.host_firewall.configuration_name | string | | |
+action_result.data.\*.data.\*.host_firewall.status | string | | |
 action_result.data.\*.data.\*.active | boolean | | True False |
 action_result.data.\*.data.\*.connector_guid | string | `fireamp connector guid` | |
 action_result.data.\*.data.\*.connector_version | string | | |
@@ -597,7 +654,13 @@ action_result.data.\*.data.\*.orbital.status | string | | not_enabled |
 action_result.data.\*.data.\*.policy.guid | string | | |
 action_result.data.\*.data.\*.policy.name | string | | |
 action_result.data.\*.data.\*.windows_processor_id | string | | 65a9fd1b78043e2 |
+action_result.data.\*.links.next | string | `url` | |
+action_result.data.\*.links.prev | string | `url` | |
+action_result.data.\*.links.last | string | `url` | |
 action_result.data.\*.links.self | string | | https://api.amp.sourcefire.com/v1/computers/user_activity?q=johndoe |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | |
 action_result.data.\*.metadata.results.current_item_count | numeric | | 25 |
 action_result.data.\*.metadata.results.index | numeric | | 0 |
@@ -632,6 +695,15 @@ DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 action_result.status | string | | success failure |
 action_result.message | string | | |
 action_result.parameter.connector_guid | string | `fireamp connector guid` | |
+action_result.data.\*.data.os_version | string | | |
+action_result.data.\*.data.groups.\*.guid | string | | |
+action_result.data.\*.data.groups.\*.name | string | | |
+action_result.data.\*.data.faults.\* | string | | |
+action_result.data.\*.data.bp_signature.version | string | | |
+action_result.data.\*.data.bp_signature.last_updated | string | | |
+action_result.data.\*.data.host_firewall.configuration_guid | string | | |
+action_result.data.\*.data.host_firewall.configuration_name | string | | |
+action_result.data.\*.data.host_firewall.status | string | | |
 action_result.data.\*.data.active | boolean | | True False |
 action_result.data.\*.data.connector_guid | string | `fireamp connector guid` | |
 action_result.data.\*.data.connector_version | string | | |
@@ -687,7 +759,12 @@ action_result.data.\*.data.description | string | | |
 action_result.data.\*.data.links.file_list | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e |
 action_result.data.\*.data.sha256 | string | `hash` `sha256` | 27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
 action_result.data.\*.data.source | string | | Created by entering SHA-256 via Public api. |
+action_result.data.\*.metadata.links.next | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e/files/27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
+action_result.data.\*.metadata.results.current_item_count | numeric | | |
+action_result.data.\*.metadata.results.index | numeric | | |
+action_result.data.\*.metadata.results.items_per_page | numeric | | |
+action_result.data.\*.metadata.results.total | numeric | | |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.file_added_to_list | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -716,7 +793,13 @@ action_result.message | string | | |
 action_result.parameter.file_list_guid | string | `fireamp file list guid` | |
 action_result.parameter.hash | string | `hash` `sha256` | |
 action_result.data.\*.data.description | string | | |
+action_result.data.\*.data.sha256 | string | `hash` `sha256` | |
+action_result.data.\*.metadata.links.next | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e/files/27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
+action_result.data.\*.metadata.results.current_item_count | numeric | | |
+action_result.data.\*.metadata.results.index | numeric | | |
+action_result.data.\*.metadata.results.items_per_page | numeric | | |
+action_result.data.\*.metadata.results.total | numeric | | |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.file_removed_from_list | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -748,7 +831,12 @@ action_result.data.\*.data.description | string | | |
 action_result.data.\*.data.links.file_list | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e |
 action_result.data.\*.data.sha256 | string | `hash` `sha256` | 27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
 action_result.data.\*.data.source | string | | Created by entering SHA-256 via Public api. |
+action_result.data.\*.metadata.links.next | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e/files/27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
+action_result.data.\*.metadata.results.current_item_count | numeric | | |
+action_result.data.\*.metadata.results.index | numeric | | |
+action_result.data.\*.metadata.results.items_per_page | numeric | | |
+action_result.data.\*.metadata.results.total | numeric | | |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.file_added_to_list | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -756,7 +844,7 @@ summary.total_objects_successful | numeric | | 1 |
 
 ## action: 'disallow hash'
 
-Remove all sha256 file hashes from a file list specified by GUID
+Remove one SHA-256 file hash from a file list specified by GUID
 
 Type: **contain** <br>
 Read only: **False**
@@ -777,7 +865,13 @@ action_result.message | string | | |
 action_result.parameter.file_list_guid | string | `fireamp file list guid` | |
 action_result.parameter.hash | string | `hash` `sha256` | |
 action_result.data.\*.data.description | string | | |
+action_result.data.\*.data.sha256 | string | `hash` `sha256` | |
+action_result.data.\*.metadata.links.next | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e/files/27b10529a38e0fd3128a84a543de108dc83c2b0e786ea81df8a8dc4a9e47a2e4 |
+action_result.data.\*.metadata.results.current_item_count | numeric | | |
+action_result.data.\*.metadata.results.index | numeric | | |
+action_result.data.\*.metadata.results.items_per_page | numeric | | |
+action_result.data.\*.metadata.results.total | numeric | | |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.file_removed_from_list | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -835,11 +929,15 @@ action_result.parameter.type | string | | |
 action_result.data.\*.data.guid | string | `fireamp file list guid` | 81486554-e6ef-4a57-90ee-bc564a98a94e |
 action_result.data.\*.data.items.\*.description | string | | Manual add |
 action_result.data.\*.data.items.\*.links.file_list | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e |
+action_result.data.\*.data.items.\*.source | string | | |
 action_result.data.\*.data.items.\*.sha256 | string | `sha256` | ad3f8b790a9012c3ab113501a0d31b6ca5af6a07f7ac5ee745c4bbd5757e2cb3 |
 action_result.data.\*.data.name | string | | |
 action_result.data.\*.data.policies.\*.guid | string | | |
 action_result.data.\*.data.policies.\*.links.policy | string | `url` | |
 action_result.data.\*.data.policies.\*.name | string | | Test hash list |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | |
 action_result.data.\*.metadata.results.current_item_count | numeric | | |
 action_result.data.\*.metadata.results.index | numeric | | |
@@ -876,6 +974,7 @@ action_result.parameter.hash | string | `sha256` | |
 action_result.parameter.file_list_guid | string | `fireamp file list guid` | |
 action_result.parameter.name | string | | |
 action_result.parameter.type | string | | |
+action_result.data.\*.hash | string | `hash` `sha256` | |
 action_result.data.\*.file_deleted | boolean | | True False |
 action_result.summary.file_deleted | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -907,10 +1006,16 @@ action_result.parameter.hash | string | `sha256` | |
 action_result.parameter.file_list_guid | string | `fireamp file list guid` | |
 action_result.parameter.name | string | | |
 action_result.parameter.type | string | | |
+action_result.data.\*.data.description | string | | |
 action_result.data.\*.data.links.file_list | string | | https://api.amp.sourcefire.com/v1/file_lists/93265c88-0b72-40eb-8187-7fc58b5e31f8 |
 action_result.data.\*.data.sha256 | string | | f69fc2fd5bd864916a3285f9e3a691f6f060d430d251d18944ce3e69066d04b7 |
 action_result.data.\*.data.source | string | | Created by entering SHA-256 via Public api. |
+action_result.data.\*.metadata.links.next | string | `url` | |
 action_result.data.\*.metadata.links.self | string | | https://api.amp.sourcefire.com/v1/file_lists/93265c88-0b72-40eb-8187-7fc58b5e31f8/files/f69fc2fd5bd864916a3285f9e3a691f6f060d430d251d18944ce3e69066d04b7 |
+action_result.data.\*.metadata.results.current_item_count | numeric | | |
+action_result.data.\*.metadata.results.index | numeric | | |
+action_result.data.\*.metadata.results.items_per_page | numeric | | |
+action_result.data.\*.metadata.results.total | numeric | | |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.file_added | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -947,7 +1052,12 @@ action_result.data.\*.data.guid | string | `fireamp file list guid` | 81486554-e
 action_result.data.\*.data.links.file_list | string | `url` | https://api.amp.sourcefire.com/v1/file_lists/81486554-e6ef-4a57-90ee-bc564a98a94e |
 action_result.data.\*.data.sha256 | string | `sha256` | ad3f8b790a9012c3ab113501a0d31b6ca5af6a07f7ac5ee745c4bbd5757e2cb3 |
 action_result.data.\*.data.source | string | | Created by entering SHA-256 via Web from 23.251.93.203. |
+action_result.data.\*.metadata.links.next | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | |
+action_result.data.\*.metadata.results.current_item_count | numeric | | |
+action_result.data.\*.metadata.results.index | numeric | | |
+action_result.data.\*.metadata.results.items_per_page | numeric | | |
+action_result.data.\*.metadata.results.total | numeric | | |
 action_result.data.\*.version | string | | |
 action_result.summary.file_found | boolean | | True False |
 summary.total_objects | numeric | | 1 |
@@ -967,8 +1077,8 @@ PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 **connector_guid** | required | Connector GUID on endpoint | string | `fireamp connector guid` |
 **filter** | optional | Filter trajectory info | string | `sha256` `url` `ip` |
 **days_back** | optional | Return events from a number of days back | numeric | |
-**executed_only** | optional | Only retrieve events where the file has been executed | boolean | |
-**limit** | optional | Limit number of results | numeric | |
+**executed_only** | optional | Legacy input; does not filter the returned events | boolean | |
+**limit** | optional | API page size; all available pages are returned | numeric | |
 
 #### Action Output
 
@@ -981,6 +1091,16 @@ action_result.parameter.filter | string | `sha256` `url` `ip` | |
 action_result.parameter.days_back | numeric | | |
 action_result.parameter.executed_only | boolean | | |
 action_result.parameter.limit | numeric | | |
+action_result.data.\*.computer.os_version | string | | |
+action_result.data.\*.computer.groups.\*.guid | string | | |
+action_result.data.\*.computer.groups.\*.name | string | | |
+action_result.data.\*.computer.faults.\* | string | | |
+action_result.data.\*.computer.bp_signature.version | string | | |
+action_result.data.\*.computer.bp_signature.last_updated | string | | |
+action_result.data.\*.computer.host_firewall.configuration_guid | string | | |
+action_result.data.\*.computer.host_firewall.configuration_name | string | | |
+action_result.data.\*.computer.host_firewall.status | string | | |
+action_result.data.\*.computer.last_seen | string | | |
 action_result.data.\*.computer.active | boolean | | True False |
 action_result.data.\*.computer.connector_guid | string | | 0cdd56bc-e299-4547-ae1d-148aae71de03 |
 action_result.data.\*.computer.connector_version | string | | 7.2.3.11648 |
@@ -1003,6 +1123,11 @@ action_result.data.\*.computer.orbital.status | string | | enabled |
 action_result.data.\*.computer.policy.guid | string | | cbb3691a-db66-422f-b770-b79bd12653d8 |
 action_result.data.\*.computer.policy.name | string | | Protect-No-Proxy |
 action_result.data.\*.computer.windows_processor_id | string | | 1f8bfbff000306e4 |
+action_result.data.\*.events.\*.id | numeric | | 6812581201115613122 |
+action_result.data.\*.events.\*.severity | string | | |
+action_result.data.\*.events.\*.detection_id | string | | |
+action_result.data.\*.events.\*.event_type | string | | |
+action_result.data.\*.events.\*.date | string | | 2020-04-22T18:49:34+00:00 |
 action_result.data.\*.events.\*.file.parent.identity.md5 | string | | 38ae1b3c38faef56fe4907922f0385ba |
 action_result.data.\*.events.\*.file.parent.identity.sha1 | string | | 84123a3decdaa217e3588a1de59fe6cee1998004 |
 action_result.data.\*.events.\*.file.parent.identity.sha256 | string | `sha256` | 8bcfd8420d721cc0ca50c1bef653e63e013ce201dfcca5927228eb25c9abf606 |
@@ -1027,12 +1152,7 @@ action_result.data.\*.events.\*.cloud_ioc.short_description | string | | W32.Pow
 action_result.data.\*.events.\*.command_line.arguments | string | | -Embedding |
 action_result.data.\*.events.\*.command_line.environment.Path | string | `file path` | |
 action_result.data.\*.events.\*.command_line.environment.USERNAME | string | `user name` | COMMANDO$ |
-action_result.data.\*.events.\*.date | string | | 2020-04-22T18:49:34+00:00 |
 action_result.data.\*.events.\*.detection | string | | W32.6A37D750F0-100.SBX.TG |
-action_result.data.\*.events.\*.id | string | | 6812581201115613122 |
-action_result.data.\*.events.\*.severity | string | | |
-action_result.data.\*.events.\*.detection_id | string | | |
-action_result.data.\*.events.\*.event_type | string | | |
 action_result.data.\*.events.\*.event_type_id | numeric | | 553648155 |
 action_result.data.\*.events.\*.group_guids.\* | string | | a0841d16-1b37-4eac-9154-8ed475534f9e |
 action_result.data.\*.events.\*.isolation.duration | numeric | | 46 |
@@ -1054,7 +1174,14 @@ action_result.data.\*.events.\*.vulnerabilities.\*.name | string | | Microsoft O
 action_result.data.\*.events.\*.vulnerabilities.\*.score | numeric | | 9.3 |
 action_result.data.\*.events.\*.vulnerabilities.\*.url | string | | https://web.nvd.nist.gov/view/vuln/detail?vulnId=CVE-2014-0260 |
 action_result.data.\*.events.\*.vulnerabilities.\*.version | string | | 2013 |
+action_result.data.\*.metadata.links.next | string | `url` | |
+action_result.data.\*.metadata.links.prev | string | `url` | |
+action_result.data.\*.metadata.links.last | string | `url` | |
 action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/computers/0cdd56bc-e299-4547-ae1d-148aae71de03/trajectory?limit=100 |
+action_result.data.\*.metadata.results.current_item_count | numeric | | |
+action_result.data.\*.metadata.results.index | numeric | | |
+action_result.data.\*.metadata.results.items_per_page | numeric | | |
+action_result.data.\*.metadata.results.total | numeric | | |
 action_result.data.\*.version | string | | v1.2.0 |
 action_result.summary.total_trajectories | numeric | | |
 summary.total_objects | numeric | | 1 |
@@ -1078,7 +1205,7 @@ PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 **start_date** | optional | Filter by event start date | string | |
 **offset** | optional | Results offset | numeric | |
 **event_type** | optional | Filter by event type | string | |
-**limit** | optional | Limit number of results returned | numeric | |
+**limit** | optional | API page size; all available pages are returned | numeric | |
 
 #### Action Output
 
@@ -1094,8 +1221,7 @@ action_result.parameter.start_date | string | | |
 action_result.parameter.offset | numeric | | |
 action_result.parameter.event_type | string | | |
 action_result.parameter.limit | numeric | | |
-action_result.data.\*.events.\*.cloud_ioc.description | string | | A named pipe was created in a manner similar to that used for local privilege escalation through named pipe impersonation. Tools such as meterpreter often use this technique to escalate to NT Authority\\System. |
-action_result.data.\*.events.\*.cloud_ioc.short_description | string | | W32.PossibleNamedPipeImpersonation.ioc |
+action_result.data.\*.events.\*.event_type | string | | Uninstall |
 action_result.data.\*.events.\*.computer.active | boolean | | True False |
 action_result.data.\*.events.\*.computer.connector_guid | string | | 71841cfb-1892-46b5-b7d7-b18d068246b4 |
 action_result.data.\*.events.\*.computer.external_ip | string | `ip` | 174.138.94.48 |
@@ -1106,12 +1232,13 @@ action_result.data.\*.events.\*.computer.network_addresses.\*.ip | string | | 10
 action_result.data.\*.events.\*.computer.network_addresses.\*.mac | string | | 0e:12:c4:de:70:ee |
 action_result.data.\*.events.\*.computer.user | string | | pwned@W10-CUCKOO-MC |
 action_result.data.\*.events.\*.computer.hostname | string | `host name` | W10-CUCKOO-MC |
-action_result.data.\*.events.\*.event_type | string | | Uninstall |
 action_result.data.\*.events.\*.id | numeric | | 17965765 |
 action_result.data.\*.events.\*.connector_guid | string | | 71841cfb-1892-46b5-b7d7-b18d068246b4 |
 action_result.data.\*.events.\*.date | string | | 2020-04-06T13:03:50+00:00 |
 action_result.data.\*.events.\*.detection | string | | Doc.Dropper.Valyria::in03.talos |
 action_result.data.\*.events.\*.detection_id | string | | 6812581201115613122 |
+action_result.data.\*.events.\*.cloud_ioc.description | string | | A named pipe was created in a manner similar to that used for local privilege escalation through named pipe impersonation. Tools such as meterpreter often use this technique to escalate to NT Authority\\System. |
+action_result.data.\*.events.\*.cloud_ioc.short_description | string | | W32.PossibleNamedPipeImpersonation.ioc |
 action_result.data.\*.events.\*.event_type_id | numeric | | 553648166 |
 action_result.data.\*.events.\*.file.archived_file.disposition | string | | Malicious |
 action_result.data.\*.events.\*.file.archived_file.identity.sha256 | string | | 0a99238e1ebebc47d7a89b2ccddfae537479f7f77322b5d4941315d3f7e5ca48 |
@@ -1224,6 +1351,8 @@ action_result.data.\*.events.\*.threat_hunting.incident_summary | string | | The
   action_result.data.\*.events.\*.vulnerabilities.\*.score | string | | 6.8 |
   action_result.data.\*.events.\*.vulnerabilities.\*.url | string | | https://web.nvd.nist.gov/view/vuln/detail?vulnId=CVE-2015-7204 |
   action_result.data.\*.events.\*.vulnerabilities.\*.version | string | | 41.0 |
+  action_result.data.\*.metadata.links.prev | string | `url` | |
+  action_result.data.\*.metadata.links.last | string | `url` | |
   action_result.data.\*.metadata.links.next | string | `url` | https://api.amp.sourcefire.com/v1/events?limit=10&connector_guid=71841cfb-1892-46b5-b7d7-b18d068246b4&offset=10 |
   action_result.data.\*.metadata.links.self | string | `url` | https://api.amp.sourcefire.com/v1/events?limit=10&connector_guid=71841cfb-1892-46b5-b7d7-b18d068246b4 |
   action_result.data.\*.metadata.results.current_item_count | numeric | | 10 |

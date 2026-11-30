@@ -13,12 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, request_json
-from ..helpers import file_list_guid
-from ..models import APIResponse
+from ..helpers import failed_action_result, file_list_guid
 
 
 class FindListitemParams(Params):
@@ -41,7 +41,7 @@ class FindListitemParams(Params):
     )
 
 
-class FindListitemOutputDataLink(APIResponse):
+class FindListitemOutputDataLink(ActionOutput):
     file_list: str | None = OutputField(
         cef_types=["url"],
         example_values=[
@@ -51,7 +51,7 @@ class FindListitemOutputDataLink(APIResponse):
     )
 
 
-class FindListitemOutputData(APIResponse):
+class FindListitemOutputData(ActionOutput):
     description: str | None = OutputField(
         example_values=["Manual add"], column_name="Description"
     )
@@ -73,15 +73,24 @@ class FindListitemOutputData(APIResponse):
     )
 
 
-class FindListitemOutputMetadataLink(APIResponse):
+class FindListitemOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(cef_types=["url"])
 
 
-class FindListitemOutputMetadata(APIResponse):
+class FindListitemOutputMetadataResult(ActionOutput):
+    current_item_count: int | None = None
+    index: int | None = None
+    items_per_page: int | None = None
+    total: int | None = None
+
+
+class FindListitemOutputMetadata(ActionOutput):
     links: FindListitemOutputMetadataLink | None = None
+    results: FindListitemOutputMetadataResult | None = None
 
 
-class FindListitemOutput(APIResponse):
+class FindListitemOutput(ActionOutput):
     data: FindListitemOutputData | None = None
     metadata: FindListitemOutputMetadata | None = None
     version: str | None = None
@@ -95,16 +104,27 @@ def find_listitem(
     params: FindListitemParams, soar: SOARClient[FindListitemSummary], asset: Asset
 ) -> FindListitemOutput:
     """File found."""
-    with get_client(asset) as client:
-        file_list = file_list_guid(
-            client, params.file_list_guid, params.name, params.type
-        )
-        response = request_json(
-            client,
-            f"/v1/file_lists/{file_list}/files/{params.hash}",
-            method="GET",
-            allow_duplicate=False,
-        )
-    soar.set_summary(FindListitemSummary(file_found=True))
-    soar.set_message("File found")
-    return FindListitemOutput.model_validate(response)
+    try:
+        with get_client(asset) as client:
+            file_list = file_list_guid(
+                client, params.file_list_guid, params.name, params.type
+            )
+            response = request_json(
+                client,
+                f"/v1/file_lists/{file_list}/files/{params.hash}",
+                method="GET",
+                allow_duplicate=False,
+                check_errors=True,
+            )
+            if not isinstance(response.get("data"), dict) or not response["data"].get(
+                "sha256"
+            ):
+                raise ActionFailure(
+                    "Secure Endpoint returned no file item for the requested hash"
+                )
+        soar.set_summary(FindListitemSummary(file_found=True))
+        soar.set_message("File found")
+        return FindListitemOutput.model_validate(response)
+    except ActionFailure as exc:
+        exc.set_action_name("find listitem")
+        return failed_action_result(params, str(exc))

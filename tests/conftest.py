@@ -10,7 +10,7 @@
 # limitations under the License.
 from types import SimpleNamespace
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from src.app import create_fireamp_app

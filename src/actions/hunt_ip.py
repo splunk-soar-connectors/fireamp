@@ -13,25 +13,25 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client
-from ..helpers import hunt
-from ..models import APIResponse
+from ..helpers import failed_action_result, hunt
 
 
 class HuntIpParams(Params):
     ip: str = Param(description="IP Address to hunt", primary=True, cef_types=["ip"])
 
 
-class HuntIpOutputDataLink(APIResponse):
+class HuntIpOutputDataLink(ActionOutput):
     computer: str | None = OutputField(cef_types=["url"])
     group: str | None = OutputField(cef_types=["url"])
     trajectory: str | None = OutputField(cef_types=["url"])
 
 
-class HuntIpOutputData(APIResponse):
+class HuntIpOutputData(ActionOutput):
     active: bool | None = None
     connector_guid: str | None = OutputField(
         cef_types=["fireamp connector guid"], column_name="Connector GUID"
@@ -44,23 +44,26 @@ class HuntIpOutputData(APIResponse):
     )
 
 
-class HuntIpOutputMetadataLink(APIResponse):
+class HuntIpOutputMetadataLink(ActionOutput):
+    next: str | None = OutputField(cef_types=["url"])
+    prev: str | None = OutputField(cef_types=["url"])
+    last: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(cef_types=["url"])
 
 
-class HuntIpOutputMetadataResult(APIResponse):
+class HuntIpOutputMetadataResult(ActionOutput):
     current_item_count: int | None = None
     index: int | None = None
     items_per_page: int | None = None
     total: int | None = None
 
 
-class HuntIpOutputMetadata(APIResponse):
+class HuntIpOutputMetadata(ActionOutput):
     links: HuntIpOutputMetadataLink | None = None
     results: HuntIpOutputMetadataResult | None = None
 
 
-class HuntIpOutput(APIResponse):
+class HuntIpOutput(ActionOutput):
     data: list[HuntIpOutputData] | None = None
     metadata: HuntIpOutputMetadata | None = None
     version: str | None = None
@@ -74,7 +77,11 @@ def hunt_ip(
     params: HuntIpParams, soar: SOARClient[HuntIpSummary], asset: Asset
 ) -> HuntIpOutput:
     """Find endpoints with matching activity."""
-    with get_client(asset) as client:
-        response = hunt(client, params.ip)
-    soar.set_summary(HuntIpSummary(device_count=len(response["data"])))
-    return HuntIpOutput.model_validate(response)
+    try:
+        with get_client(asset) as client:
+            response = hunt(client, params.ip)
+        soar.set_summary(HuntIpSummary(device_count=len(response["data"])))
+        return HuntIpOutput.model_validate(response)
+    except ActionFailure as exc:
+        exc.set_action_name("hunt ip")
+        return failed_action_result(params, str(exc))

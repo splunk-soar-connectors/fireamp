@@ -13,11 +13,12 @@
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput, OutputField
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
 from ..client import get_client, paginate
-from ..models import APIResponse
+from ..helpers import failed_action_result
 
 # Contract correction: The legacy data.install_date path is inapplicable: policies are returned in data[], not a computer object.
 
@@ -27,11 +28,11 @@ class ListPoliciesParams(Params):
     product: str | None = Param(description="Product Name Filter", default=None)
 
 
-class ListPoliciesOutputDataLink(APIResponse):
+class ListPoliciesOutputDataLink(ActionOutput):
     policy: str | None = OutputField(cef_types=["url"])
 
 
-class ListPoliciesOutputData(APIResponse):
+class ListPoliciesOutputData(ActionOutput):
     default: bool | None = None
     description: str | None = OutputField(column_name="Description")
     guid: str | None = OutputField(column_name="Policy GUID")
@@ -41,7 +42,8 @@ class ListPoliciesOutputData(APIResponse):
     serial_number: int | None = OutputField(example_values=[23])
 
 
-class ListPoliciesOutputMetadataLink(APIResponse):
+class ListPoliciesOutputMetadataLink(ActionOutput):
+    last: str | None = OutputField(cef_types=["url"])
     next: str | None = OutputField(cef_types=["url"])
     prev: str | None = OutputField(cef_types=["url"])
     self: str | None = OutputField(
@@ -49,19 +51,19 @@ class ListPoliciesOutputMetadataLink(APIResponse):
     )
 
 
-class ListPoliciesOutputMetadataResult(APIResponse):
+class ListPoliciesOutputMetadataResult(ActionOutput):
     current_item_count: int | None = None
     index: int | None = None
     items_per_page: int | None = None
     total: int | None = None
 
 
-class ListPoliciesOutputMetadata(APIResponse):
+class ListPoliciesOutputMetadata(ActionOutput):
     links: ListPoliciesOutputMetadataLink | None = None
     results: ListPoliciesOutputMetadataResult | None = None
 
 
-class ListPoliciesOutput(APIResponse):
+class ListPoliciesOutput(ActionOutput):
     data: list[ListPoliciesOutputData] | None = None
     metadata: ListPoliciesOutputMetadata | None = None
     version: str | None = OutputField(example_values=["v1.2.0"])
@@ -75,19 +77,23 @@ def list_policies(
     params: ListPoliciesParams, soar: SOARClient[ListPoliciesSummary], asset: Asset
 ) -> ListPoliciesOutput:
     """Retrieve all matching policy records."""
-    with get_client(asset) as client:
-        response = paginate(
-            client,
-            "/v1/policies",
-            params={
-                key + "[]": value
-                for key, value in {
-                    "name": params.name,
-                    "product": params.product,
-                }.items()
-                if value
-            },
-        )
+    try:
+        with get_client(asset) as client:
+            response = paginate(
+                client,
+                "/v1/policies",
+                params={
+                    key + "[]": value
+                    for key, value in {
+                        "name": params.name,
+                        "product": params.product,
+                    }.items()
+                    if value
+                },
+            )
+    except ActionFailure as exc:
+        exc.set_action_name("list policies")
+        return failed_action_result(params, str(exc))
     count = len(response["data"])
     soar.set_summary(ListPoliciesSummary(policy_count=count))
     soar.set_message(f"Found {count} policies")

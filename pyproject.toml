@@ -5,7 +5,7 @@ description = "Query Cisco FireAMP endpoints and investigate endpoint activity"
 license = "Copyright (c) 2016-2026 Splunk Inc."
 requires-python = ">=3.13,<3.14"
 authors = [{ name = "Splunk" }]
-dependencies = ["splunk-soar-sdk>=7.3.1,<8", "httpx>=0.28.1,<0.29"]
+dependencies = ["splunk-soar-sdk>=10.1.1,<11"]
 
 [tool.soar.app]
 main_module = "src.app:app"
