@@ -26,7 +26,7 @@ from phantom.action_result import ActionResult
 from phantom.base_connector import BaseConnector
 
 # Local Imports
-from fireamp_consts import *
+import fireamp_consts as consts
 from fireamp_security import canonical_uuid4, unique_exact_guid
 
 
@@ -71,7 +71,7 @@ class FireAMPConnector(BaseConnector):
         config = self.get_config()
 
         # Get the Base URL from the asset config and so some cleanup
-        self._base_url = config.get(AMP_JSON_BASE_URL, BASE_URL)
+        self._base_url = config.get(consts.AMP_JSON_BASE_URL, consts.BASE_URL)
         if self._base_url.endswith("/"):
             self._base_url = self._base_url[:-1]
 
@@ -79,8 +79,8 @@ class FireAMPConnector(BaseConnector):
 
     def _create_auth_header(self):
         config = self.get_config()
-        client_id = config[AMP_JSON_API_CLIENT_ID]
-        api_key = config[AMP_JSON_API_KEY]
+        client_id = config[consts.AMP_JSON_API_CLIENT_ID]
+        api_key = config[consts.AMP_JSON_API_KEY]
         # Authtoken is client id an api_key encoded with : between them
         auth_string = f"{client_id}:{api_key}"
         auth = b64.b64encode(auth_string.encode("utf-8")).decode()
@@ -109,14 +109,14 @@ class FireAMPConnector(BaseConnector):
 
         if r.status_code != 200 and r.status_code != 201 and r.status_code != 202:
             if r.reason == "Not Found" and "computers" in endpoint:
-                return (phantom.APP_ERROR, AMP_ENDPOINT_NOT_FOUND)
+                return (phantom.APP_ERROR, consts.AMP_ENDPOINT_NOT_FOUND)
             if r.reason == "Not Found" and "file_lists" in endpoint:
                 if method == "post":
-                    return (phantom.APP_ERROR, AMP_FILE_LIST_NOT_FOUND)
+                    return (phantom.APP_ERROR, consts.AMP_FILE_LIST_NOT_FOUND)
                 else:
-                    return (phantom.APP_ERROR, AMP_FILE_UNBLOCK_NOT_FOUND)
+                    return (phantom.APP_ERROR, consts.AMP_FILE_UNBLOCK_NOT_FOUND)
             if r.status_code == 409 and "file_lists" in endpoint:
-                return (phantom.APP_SUCCESS, AMP_DUPLICATE_FILE_HASH)
+                return (phantom.APP_SUCCESS, consts.AMP_DUPLICATE_FILE_HASH)
 
             try:
                 resp_json = json.loads(r.content)
@@ -221,7 +221,7 @@ class FireAMPConnector(BaseConnector):
 
         self.save_progress("sending http request to list endpoint")
         ret_val, resp_json = self._make_paginated_rest_call(endpoint)
-        if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
+        if phantom.is_fail(ret_val) or resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
         action_result.add_data(resp_json)
@@ -238,7 +238,7 @@ class FireAMPConnector(BaseConnector):
         params = {"q": query}
         ret_val, response = self._make_paginated_rest_call(endpoint, params=params)
 
-        if phantom.is_fail(ret_val) or response == AMP_ENDPOINT_NOT_FOUND:
+        if phantom.is_fail(ret_val) or response == consts.AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, response)
 
         if check_execution:
@@ -294,7 +294,7 @@ class FireAMPConnector(BaseConnector):
     def _hunt_file(self, param):
         action_result = self.add_action_result(ActionResult(param))
         ret_val = self._hunt_action(
-            action_result, param[AMP_JSON_HASH], check_execution=param.get("check_execution")
+            action_result, param[consts.AMP_JSON_HASH], check_execution=param.get("check_execution")
         )
         if phantom.is_fail(ret_val):
             return action_result.get_status()
@@ -303,7 +303,7 @@ class FireAMPConnector(BaseConnector):
 
     def _hunt_ip(self, param):
         action_result = self.add_action_result(ActionResult(param))
-        ret_val = self._hunt_action(action_result, param[AMP_JSON_IP])
+        ret_val = self._hunt_action(action_result, param[consts.AMP_JSON_IP])
 
         if phantom.is_fail(ret_val):
             return action_result.get_status()
@@ -312,7 +312,7 @@ class FireAMPConnector(BaseConnector):
 
     def _hunt_url(self, param):
         action_result = self.add_action_result(ActionResult(param))
-        ret_val = self._hunt_action(action_result, param[AMP_JSON_URL])
+        ret_val = self._hunt_action(action_result, param[consts.AMP_JSON_URL])
 
         if phantom.is_fail(ret_val):
             return action_result.get_status()
@@ -334,7 +334,7 @@ class FireAMPConnector(BaseConnector):
         c_guid = None
 
         try:
-            c_guid = param[AMP_JSON_CONNECTOR_GUID]  # Connector GUID
+            c_guid = param[consts.AMP_JSON_CONNECTOR_GUID]  # Connector GUID
             UUID(c_guid, version=4)
         except ValueError:
             return action_result.set_status(
@@ -351,7 +351,7 @@ class FireAMPConnector(BaseConnector):
                 phantom.APP_ERROR,
                 f"Failed to {quarantine_action} quarantine on {c_guid}. Details: {resp_json!s}",
             )
-        elif resp_json == AMP_ENDPOINT_NOT_FOUND:
+        elif resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
         return action_result.set_status(
@@ -506,7 +506,7 @@ class FireAMPConnector(BaseConnector):
         group_guid = None
 
         try:
-            c_guid = param[AMP_JSON_CONNECTOR_GUID]  # Connector GUID
+            c_guid = param[consts.AMP_JSON_CONNECTOR_GUID]  # Connector GUID
             UUID(c_guid, version=4)
         except ValueError:
             return action_result.set_status(
@@ -538,7 +538,7 @@ class FireAMPConnector(BaseConnector):
         ret_val, resp_json = self._make_rest_call(
             f"/v1/computers/{c_guid}", data=payload, method="patch"
         )
-        if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
+        if phantom.is_fail(ret_val) or resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
         summary = {"group_changed": True, "group_guid": group_guid}
@@ -579,14 +579,14 @@ class FireAMPConnector(BaseConnector):
             )
 
         if not (params or param.get("user")):
-            return action_result.set_status(phantom.APP_ERROR, AMP_FIND_DEVICE_ERR_MSG)
+            return action_result.set_status(phantom.APP_ERROR, consts.AMP_FIND_DEVICE_ERR_MSG)
 
         if param.get("user"):
             ret_val, resp_json = self._make_paginated_rest_call(
                 "/v1/computers/user_activity", params={"q": param.get("user")}
             )
 
-            if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
+            if phantom.is_fail(ret_val) or resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
                 return action_result.set_status(ret_val, resp_json)
 
             results_data = resp_json.get("metadata")
@@ -606,7 +606,7 @@ class FireAMPConnector(BaseConnector):
                     return action_result.set_status(
                         phantom.APP_ERROR, "Unable to get computer details"
                     )
-                elif resp_json == AMP_ENDPOINT_NOT_FOUND:
+                elif resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
                     return action_result.set_status(ret_val, resp_json)
 
                 results_data["data"].append(resp_json.get("data"))
@@ -618,7 +618,7 @@ class FireAMPConnector(BaseConnector):
 
             ret_val, resp_json = self._make_paginated_rest_call(endpoint, params=params)
 
-            if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
+            if phantom.is_fail(ret_val) or resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
                 return action_result.set_status(ret_val, resp_json)
 
         action_result.update_summary({"total_endpoints": len(resp_json["data"])})
@@ -633,7 +633,7 @@ class FireAMPConnector(BaseConnector):
         action_result = self.add_action_result(ActionResult(param))
 
         try:
-            c_guid = param[AMP_JSON_CONNECTOR_GUID]  # Connector GUID
+            c_guid = param[consts.AMP_JSON_CONNECTOR_GUID]  # Connector GUID
             UUID(c_guid, version=4)
         except ValueError:
             return action_result.set_status(
@@ -648,7 +648,7 @@ class FireAMPConnector(BaseConnector):
 
         action_result.update_summary({"total_endpoints": 0})
 
-        if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
+        if phantom.is_fail(ret_val) or resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
         action_result.update_summary({"total_endpoints": 1})
@@ -669,10 +669,10 @@ class FireAMPConnector(BaseConnector):
     def _handle_block_hash(self, param):
         self.save_progress("Running action - allow hash")
         action_result = self.add_action_result(ActionResult(param))
-        sha256_hash = param[AMP_JSON_HASH]
+        sha256_hash = param[consts.AMP_JSON_HASH]
 
         try:
-            list_guid = param[AMP_JSON_LIST_GUID]  # List GUID
+            list_guid = param[consts.AMP_JSON_LIST_GUID]  # List GUID
             UUID(list_guid, version=4)
         except ValueError:
             return action_result.set_status(
@@ -686,13 +686,16 @@ class FireAMPConnector(BaseConnector):
         if phantom.is_fail(ret_val):
             return action_result.set_status(phantom.APP_ERROR, resp_json)
 
-        elif resp_json == AMP_DUPLICATE_FILE_HASH or resp_json == AMP_FILE_LIST_NOT_FOUND:
+        elif (
+            resp_json == consts.AMP_DUPLICATE_FILE_HASH
+            or resp_json == consts.AMP_FILE_LIST_NOT_FOUND
+        ):
             return action_result.set_status(ret_val, resp_json)
 
         elif resp_json.get("data", {}).get("sha256"):
             action_result.update_summary({"file_added_to_list": True})
             action_result.add_data(resp_json)
-            return action_result.set_status(phantom.APP_SUCCESS, AMP_FILE_HASH_ADDED)
+            return action_result.set_status(phantom.APP_SUCCESS, consts.AMP_FILE_HASH_ADDED)
 
         else:
             self.save_progress(f"Error occurred for action - block hash json_response: {resp_json}")
@@ -701,10 +704,10 @@ class FireAMPConnector(BaseConnector):
     def _handle_unblock_hash(self, param):
         self.save_progress("Running action - disallow hash")
         action_result = self.add_action_result(ActionResult(param))
-        sha256_hash = param[AMP_JSON_HASH]
+        sha256_hash = param[consts.AMP_JSON_HASH]
 
         try:
-            list_guid = param[AMP_JSON_LIST_GUID]  # List GUID
+            list_guid = param[consts.AMP_JSON_LIST_GUID]  # List GUID
             UUID(list_guid, version=4)
         except ValueError:
             return action_result.set_status(
@@ -719,13 +722,13 @@ class FireAMPConnector(BaseConnector):
         if phantom.is_fail(ret_val):
             return action_result.set_status(phantom.APP_ERROR, resp_json)
 
-        elif resp_json == AMP_FILE_UNBLOCK_NOT_FOUND:
-            return action_result.set_status(phantom.APP_SUCCESS, AMP_FILE_UNBLOCK_NOT_FOUND)
+        elif resp_json == consts.AMP_FILE_UNBLOCK_NOT_FOUND:
+            return action_result.set_status(phantom.APP_SUCCESS, consts.AMP_FILE_UNBLOCK_NOT_FOUND)
 
         elif resp_json.get("errors") is None:
             action_result.update_summary({"file_removed_from_list": True})
             action_result.add_data(resp_json)
-            return action_result.set_status(phantom.APP_SUCCESS, AMP_FILE_HASH_REMOVED)
+            return action_result.set_status(phantom.APP_SUCCESS, consts.AMP_FILE_HASH_REMOVED)
 
         else:
             return action_result.set_status(phantom.APP_ERROR, resp_json)
@@ -798,7 +801,7 @@ class FireAMPConnector(BaseConnector):
         action_result = self.add_action_result(ActionResult(param))
         list_guid = None
 
-        if not param.get(AMP_JSON_LIST_GUID):
+        if not param.get(consts.AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
                 return action_result.set_status(
                     phantom.APP_ERROR,
@@ -813,14 +816,14 @@ class FireAMPConnector(BaseConnector):
 
         else:
             try:
-                list_guid = param.get(AMP_JSON_LIST_GUID)
+                list_guid = param.get(consts.AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
                 return action_result.set_status(
                     phantom.APP_ERROR, "Parameter file_list_guid failed validation"
                 )
 
-        endpoint = f"/v1/file_lists/{list_guid}/files/{param[AMP_JSON_HASH]}"
+        endpoint = f"/v1/file_lists/{list_guid}/files/{param[consts.AMP_JSON_HASH]}"
 
         ret_val, resp_json = self._make_rest_call(endpoint, method="delete")
 
@@ -837,7 +840,7 @@ class FireAMPConnector(BaseConnector):
     def _find_listitem(self, param):
         action_result = self.add_action_result(ActionResult(param))
         list_guid = None
-        if not param.get(AMP_JSON_LIST_GUID):
+        if not param.get(consts.AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
                 return action_result.set_status(
                     phantom.APP_ERROR,
@@ -851,14 +854,14 @@ class FireAMPConnector(BaseConnector):
                 return action_result.get_status()
         else:
             try:
-                list_guid = param.get(AMP_JSON_LIST_GUID)
+                list_guid = param.get(consts.AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
                 return action_result.set_status(
                     phantom.APP_ERROR, "Parameter file_list_guid failed validation"
                 )
 
-        endpoint = f"/v1/file_lists/{list_guid}/files/{param[AMP_JSON_HASH]}"
+        endpoint = f"/v1/file_lists/{list_guid}/files/{param[consts.AMP_JSON_HASH]}"
 
         ret_val, resp_json = self._make_rest_call(endpoint)
 
@@ -878,7 +881,7 @@ class FireAMPConnector(BaseConnector):
 
         list_guid = None
 
-        if not param.get(AMP_JSON_LIST_GUID):
+        if not param.get(consts.AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
                 return action_result.set_status(
                     phantom.APP_ERROR,
@@ -892,7 +895,7 @@ class FireAMPConnector(BaseConnector):
                 return action_result.get_status()
         else:
             try:
-                list_guid = param.get(AMP_JSON_LIST_GUID)
+                list_guid = param.get(consts.AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
                 return action_result.set_status(
@@ -906,8 +909,8 @@ class FireAMPConnector(BaseConnector):
         ret_val, resp_json = self._make_paginated_rest_call(endpoint, nested_key="items")
         if phantom.is_fail(ret_val):
             return action_result.set_status(phantom.APP_ERROR, resp_json)
-        elif resp_json == AMP_FILE_LIST_NOT_FOUND:
-            return action_result.set_status(phantom.APP_SUCCESS, AMP_FILE_LIST_NOT_FOUND)
+        elif resp_json == consts.AMP_FILE_LIST_NOT_FOUND:
+            return action_result.set_status(phantom.APP_SUCCESS, consts.AMP_FILE_LIST_NOT_FOUND)
 
         action_result.add_data(resp_json)
 
@@ -943,7 +946,7 @@ class FireAMPConnector(BaseConnector):
         ret_val, resp_json = self._make_paginated_rest_call(
             endpoint, params=query_params, nested_key="events"
         )
-        if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
+        if phantom.is_fail(ret_val) or resp_json == consts.AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
         resp_json["events"] = resp_json.get("data", {}).get("events")
@@ -1001,7 +1004,7 @@ class FireAMPConnector(BaseConnector):
         action_result = self.add_action_result(ActionResult(param))
         list_guid = None
 
-        if not param.get(AMP_JSON_LIST_GUID):
+        if not param.get(consts.AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
                 return action_result.set_status(
                     phantom.APP_ERROR,
@@ -1016,14 +1019,14 @@ class FireAMPConnector(BaseConnector):
 
         else:
             try:
-                list_guid = param.get(AMP_JSON_LIST_GUID)
+                list_guid = param.get(consts.AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
                 return action_result.set_status(
                     phantom.APP_ERROR, "Parameter file_list_guid failed validation"
                 )
 
-        endpoint = f"/v1/file_lists/{list_guid}/files/{param[AMP_JSON_HASH]}"
+        endpoint = f"/v1/file_lists/{list_guid}/files/{param[consts.AMP_JSON_HASH]}"
 
         ret_val, resp_json = self._make_rest_call(endpoint, method="post")
 
