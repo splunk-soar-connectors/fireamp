@@ -123,9 +123,15 @@ class FireAMPConnector(BaseConnector):
                 error = resp_json.get("error")
 
                 if error:
-                    return (phantom.APP_ERROR, "Error processing request: {}".format(error.get("message")))
+                    return (
+                        phantom.APP_ERROR,
+                        "Error processing request: {}".format(error.get("message")),
+                    )
 
-                return (phantom.APP_ERROR, "Error processing request: {}".format(resp_json["errors"][0]["details"][0]))
+                return (
+                    phantom.APP_ERROR,
+                    "Error processing request: {}".format(resp_json["errors"][0]["details"][0]),
+                )
 
             except Exception:
                 return (phantom.APP_ERROR, f"Error processing request: {r.content}")
@@ -162,9 +168,16 @@ class FireAMPConnector(BaseConnector):
             if phantom.is_fail(page_ret_val):
                 return page_ret_val, page
             page_data = page.get("data") if isinstance(page, dict) else None
-            page_items = page_data.get(nested_key) if nested_key and isinstance(page_data, dict) else page_data
+            page_items = (
+                page_data.get(nested_key)
+                if nested_key and isinstance(page_data, dict)
+                else page_data
+            )
             if not isinstance(page_items, list) or not page_items:
-                return phantom.APP_ERROR, "Secure Endpoint pagination stopped before all results were returned"
+                return (
+                    phantom.APP_ERROR,
+                    "Secure Endpoint pagination stopped before all results were returned",
+                )
             items.extend(page_items)
             next_offset += len(page_items)
 
@@ -188,7 +201,9 @@ class FireAMPConnector(BaseConnector):
             self.set_status(phantom.APP_ERROR, action_result.get_message())
 
             # Append the message to display
-            self.append_to_message("Test Connectivity Failed. Please provide valid configuration parameters")
+            self.append_to_message(
+                "Test Connectivity Failed. Please provide valid configuration parameters"
+            )
 
             # return error
             return phantom.APP_ERROR
@@ -213,7 +228,9 @@ class FireAMPConnector(BaseConnector):
 
         metadata = resp_json.get("metadata")
         if metadata:
-            action_result.update_summary({"total_endpoints": metadata.get("results", {}).get("total", 0)})
+            action_result.update_summary(
+                {"total_endpoints": metadata.get("results", {}).get("total", 0)}
+            )
         return action_result.set_status(phantom.APP_SUCCESS)
 
     def _hunt_action(self, action_result, query, check_execution=False):
@@ -239,19 +256,35 @@ class FireAMPConnector(BaseConnector):
         for index, guid in guids:
             endpoint = f"/v1/computers/{guid}/trajectory"
             params = {"q": file_hash}
-            ret_val, response = self._make_paginated_rest_call(endpoint, params=params, nested_key="events")
-            response_data[index]["file_execution_details"] = {"executed": False, "file_name": "", "file_path": "", "message": ""}
+            ret_val, response = self._make_paginated_rest_call(
+                endpoint, params=params, nested_key="events"
+            )
+            response_data[index]["file_execution_details"] = {
+                "executed": False,
+                "file_name": "",
+                "file_path": "",
+                "message": "",
+            }
             if phantom.is_fail(ret_val):
-                response_data[index]["file_execution_details"]["message"] = f"Unable to retrieve execution details. Details - {response!s}"
+                response_data[index]["file_execution_details"]["message"] = (
+                    f"Unable to retrieve execution details. Details - {response!s}"
+                )
             else:
                 events = response.get("data", {}).get("events") or []
 
                 for event in events:
                     event_type = event.get("event_type")
-                    if event_type == "Executed by" and file_hash == event["file"]["identity"]["sha256"]:
+                    if (
+                        event_type == "Executed by"
+                        and file_hash == event["file"]["identity"]["sha256"]
+                    ):
                         response_data[index]["file_execution_details"]["executed"] = True
-                        response_data[index]["file_execution_details"]["file_name"] = event["file"]["file_name"]
-                        response_data[index]["file_execution_details"]["file_path"] = event["file"]["file_path"]
+                        response_data[index]["file_execution_details"]["file_name"] = event["file"][
+                            "file_name"
+                        ]
+                        response_data[index]["file_execution_details"]["file_path"] = event["file"][
+                            "file_path"
+                        ]
                         response_data[index]["file_execution_details"]["message"] = "File executed"
                 if response_data[index]["file_execution_details"]["message"] == "":
                     response_data[index]["file_execution_details"]["message"] = "File not executed"
@@ -260,7 +293,9 @@ class FireAMPConnector(BaseConnector):
 
     def _hunt_file(self, param):
         action_result = self.add_action_result(ActionResult(param))
-        ret_val = self._hunt_action(action_result, param[AMP_JSON_HASH], check_execution=param.get("check_execution"))
+        ret_val = self._hunt_action(
+            action_result, param[AMP_JSON_HASH], check_execution=param.get("check_execution")
+        )
         if phantom.is_fail(ret_val):
             return action_result.get_status()
 
@@ -302,26 +337,39 @@ class FireAMPConnector(BaseConnector):
             c_guid = param[AMP_JSON_CONNECTOR_GUID]  # Connector GUID
             UUID(c_guid, version=4)
         except ValueError:
-            return action_result.set_status(phantom.APP_ERROR, "Parameter connector_guid failed validation")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Parameter connector_guid failed validation"
+            )
 
         http_method = "put" if quarantine_action == "start" else "delete"
-        ret_val, resp_json = self._make_rest_call(f"/v1/computers/{c_guid}/isolation", method=http_method)
+        ret_val, resp_json = self._make_rest_call(
+            f"/v1/computers/{c_guid}/isolation", method=http_method
+        )
         action_result.add_data(resp_json)
         if phantom.is_fail(ret_val):
-            return action_result.set_status(phantom.APP_ERROR, f"Failed to {quarantine_action} quarantine on {c_guid}. Details: {resp_json!s}")
+            return action_result.set_status(
+                phantom.APP_ERROR,
+                f"Failed to {quarantine_action} quarantine on {c_guid}. Details: {resp_json!s}",
+            )
         elif resp_json == AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
-        return action_result.set_status(phantom.APP_SUCCESS, f"Success: {quarantine_action} quarantine on {c_guid}")
+        return action_result.set_status(
+            phantom.APP_SUCCESS, f"Success: {quarantine_action} quarantine on {c_guid}"
+        )
 
     def _get_group_guid_by_name(self, group_name, action_result):
-        ret_val, resp_json = self._make_paginated_rest_call("/v1/groups", params={"name": group_name})
+        ret_val, resp_json = self._make_paginated_rest_call(
+            "/v1/groups", params={"name": group_name}
+        )
 
         if phantom.is_fail(ret_val):
             return action_result.set_status(phantom.APP_ERROR, "Unable to retrieve group"), None
 
         try:
-            return phantom.APP_SUCCESS, unique_exact_guid(resp_json.get("data", []), group_name, "group")
+            return phantom.APP_SUCCESS, unique_exact_guid(
+                resp_json.get("data", []), group_name, "group"
+            )
         except ValueError as exc:
             return action_result.set_status(phantom.APP_ERROR, str(exc)), None
 
@@ -340,7 +388,9 @@ class FireAMPConnector(BaseConnector):
         action_result.add_data(resp_json)
         action_result.update_summary(summary)
 
-        return action_result.set_status(phantom.APP_SUCCESS, "Found {} groups".format(len(resp_json.get("data", []))))
+        return action_result.set_status(
+            phantom.APP_SUCCESS, "Found {} groups".format(len(resp_json.get("data", [])))
+        )
 
     def _list_policies(self, param):
         self.save_progress("Running action - list policies")
@@ -363,7 +413,9 @@ class FireAMPConnector(BaseConnector):
         action_result.add_data(resp_json)
         action_result.update_summary(summary)
 
-        return action_result.set_status(phantom.APP_SUCCESS, "Found {} policies".format(len(resp_json["data"])))
+        return action_result.set_status(
+            phantom.APP_SUCCESS, "Found {} policies".format(len(resp_json["data"]))
+        )
 
     def _get_policy_guid_by_name(self, policy_name, action_result):
         endpoint = "/v1/policies"
@@ -376,7 +428,9 @@ class FireAMPConnector(BaseConnector):
             return action_result.set_status(phantom.APP_ERROR, "Unable to retrieve policy"), None
 
         try:
-            return phantom.APP_SUCCESS, unique_exact_guid(resp_json.get("data", []), policy_name, "policy")
+            return phantom.APP_SUCCESS, unique_exact_guid(
+                resp_json.get("data", []), policy_name, "policy"
+            )
         except ValueError as exc:
             return action_result.set_status(phantom.APP_ERROR, str(exc)), None
 
@@ -386,19 +440,29 @@ class FireAMPConnector(BaseConnector):
         policy_guid = None
         group_guid = None
         if param.get("group_name") and param.get("group_guid"):
-            return action_result.set_status(phantom.APP_ERROR, "Provide either a group name or group guid, not both")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Provide either a group name or group guid, not both"
+            )
 
         if param.get("policy_name") and param.get("policy_guid"):
-            return action_result.set_status(phantom.APP_ERROR, "Provide either a policy name or policy guid, not both")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Provide either a policy name or policy guid, not both"
+            )
 
         if not (param.get("group_name") or param.get("group_guid")):
-            return action_result.set_status(phantom.APP_ERROR, "Provide either a group name or group guid")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Provide either a group name or group guid"
+            )
 
         if not (param.get("policy_name") or param.get("policy_guid")):
-            return action_result.set_status(phantom.APP_ERROR, "Provide either a policy name or policy guid")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Provide either a policy name or policy guid"
+            )
 
         if param.get("group_name"):
-            ret_val, group_guid = self._get_group_guid_by_name(param.get("group_name"), action_result)
+            ret_val, group_guid = self._get_group_guid_by_name(
+                param.get("group_name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
         elif param.get("group_guid"):
@@ -408,7 +472,9 @@ class FireAMPConnector(BaseConnector):
                 return action_result.set_status(phantom.APP_ERROR, str(exc))
 
         if param.get("policy_name"):
-            ret_val, policy_guid = self._get_policy_guid_by_name(param.get("policy_name"), action_result)
+            ret_val, policy_guid = self._get_policy_guid_by_name(
+                param.get("policy_name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
 
@@ -420,7 +486,9 @@ class FireAMPConnector(BaseConnector):
 
         payload = json.dumps({"windows_policy_guid": policy_guid})
 
-        ret_val, resp_json = self._make_rest_call(f"/v1/groups/{group_guid}", data=payload, method="patch")
+        ret_val, resp_json = self._make_rest_call(
+            f"/v1/groups/{group_guid}", data=payload, method="patch"
+        )
 
         if phantom.is_fail(ret_val):
             return action_result.set_status(phantom.APP_ERROR, resp_json)
@@ -441,16 +509,24 @@ class FireAMPConnector(BaseConnector):
             c_guid = param[AMP_JSON_CONNECTOR_GUID]  # Connector GUID
             UUID(c_guid, version=4)
         except ValueError:
-            return action_result.set_status(phantom.APP_ERROR, "Parameter connector_guid failed validation")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Parameter connector_guid failed validation"
+            )
 
         if param.get("group_name") and param.get("group_guid"):
-            return action_result.set_status(phantom.APP_ERROR, "Provide either a group name or group guid, not both")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Provide either a group name or group guid, not both"
+            )
 
         if not (param.get("group_name") or param.get("group_guid")):
-            return action_result.set_status(phantom.APP_ERROR, "Provide either a group name or group guid")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Provide either a group name or group guid"
+            )
 
         if param.get("group_name"):
-            ret_val, group_guid = self._get_group_guid_by_name(param.get("group_name"), action_result)
+            ret_val, group_guid = self._get_group_guid_by_name(
+                param.get("group_name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
 
@@ -459,7 +535,9 @@ class FireAMPConnector(BaseConnector):
 
         payload = json.dumps({"group_guid": group_guid})
 
-        ret_val, resp_json = self._make_rest_call(f"/v1/computers/{c_guid}", data=payload, method="patch")
+        ret_val, resp_json = self._make_rest_call(
+            f"/v1/computers/{c_guid}", data=payload, method="patch"
+        )
         if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
@@ -476,10 +554,14 @@ class FireAMPConnector(BaseConnector):
         params = {}
 
         if param.get("group_name") and param.get("group_guid"):
-            return action_result.set_status(phantom.APP_ERROR, "Provide either a group name or group guid, not both")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Provide either a group name or group guid, not both"
+            )
 
         if param.get("group_name"):
-            ret_val, params["group_guid[]"] = self._get_group_guid_by_name(param.get("group_name"), action_result)
+            ret_val, params["group_guid[]"] = self._get_group_guid_by_name(
+                param.get("group_name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
         elif param.get("group_guid"):
@@ -492,13 +574,17 @@ class FireAMPConnector(BaseConnector):
             params["internal_ip"] = param.get("internal_ip")
 
         if params and param.get("user"):
-            return action_result.set_status(phantom.APP_ERROR, "User cannot be used in conjunction with any other search option")
+            return action_result.set_status(
+                phantom.APP_ERROR, "User cannot be used in conjunction with any other search option"
+            )
 
         if not (params or param.get("user")):
             return action_result.set_status(phantom.APP_ERROR, AMP_FIND_DEVICE_ERR_MSG)
 
         if param.get("user"):
-            ret_val, resp_json = self._make_paginated_rest_call("/v1/computers/user_activity", params={"q": param.get("user")})
+            ret_val, resp_json = self._make_paginated_rest_call(
+                "/v1/computers/user_activity", params={"q": param.get("user")}
+            )
 
             if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
                 return action_result.set_status(ret_val, resp_json)
@@ -508,12 +594,18 @@ class FireAMPConnector(BaseConnector):
             results_data["data"] = []
 
             if not resp_json.get("data"):
-                return action_result.set_status(phantom.APP_SUCCESS, "Unable to find endpoint by user")
+                return action_result.set_status(
+                    phantom.APP_SUCCESS, "Unable to find endpoint by user"
+                )
 
             for datum in resp_json["data"]:
-                ret_val, resp_json = self._make_rest_call("/v1/computers/{}".format(datum["connector_guid"]))
+                ret_val, resp_json = self._make_rest_call(
+                    "/v1/computers/{}".format(datum["connector_guid"])
+                )
                 if phantom.is_fail(ret_val):
-                    return action_result.set_status(phantom.APP_ERROR, "Unable to get computer details")
+                    return action_result.set_status(
+                        phantom.APP_ERROR, "Unable to get computer details"
+                    )
                 elif resp_json == AMP_ENDPOINT_NOT_FOUND:
                     return action_result.set_status(ret_val, resp_json)
 
@@ -544,7 +636,9 @@ class FireAMPConnector(BaseConnector):
             c_guid = param[AMP_JSON_CONNECTOR_GUID]  # Connector GUID
             UUID(c_guid, version=4)
         except ValueError:
-            return action_result.set_status(phantom.APP_ERROR, "Parameter connector_guid failed validation")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Parameter connector_guid failed validation"
+            )
 
         endpoint = f"/v1/computers/{c_guid}"
 
@@ -581,7 +675,9 @@ class FireAMPConnector(BaseConnector):
             list_guid = param[AMP_JSON_LIST_GUID]  # List GUID
             UUID(list_guid, version=4)
         except ValueError:
-            return action_result.set_status(phantom.APP_ERROR, "Parameter file_list_guid failed validation")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Parameter file_list_guid failed validation"
+            )
 
         endpoint = f"/v1/file_lists/{list_guid}/files/{sha256_hash}"
         action_result.update_summary({"file_added_to_list": False})
@@ -611,7 +707,9 @@ class FireAMPConnector(BaseConnector):
             list_guid = param[AMP_JSON_LIST_GUID]  # List GUID
             UUID(list_guid, version=4)
         except ValueError:
-            return action_result.set_status(phantom.APP_ERROR, "Parameter file_list_guid failed validation")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Parameter file_list_guid failed validation"
+            )
 
         endpoint = f"/v1/file_lists/{list_guid}/files/{sha256_hash}"
         action_result.update_summary({"file_removed_from_list": False})
@@ -679,12 +777,20 @@ class FireAMPConnector(BaseConnector):
             return action_result.set_status(phantom.APP_ERROR, str(resp_json)), None
 
         if "data" not in resp_json:
-            return action_result.set_status(phantom.APP_ERROR, "No " + list_type + " list found"), None
+            return action_result.set_status(
+                phantom.APP_ERROR, "No " + list_type + " list found"
+            ), None
 
-        list_guid = [datum["guid"] for datum in resp_json["data"] if datum["name"].lower() == file_list_name.lower()]
+        list_guid = [
+            datum["guid"]
+            for datum in resp_json["data"]
+            if datum["name"].lower() == file_list_name.lower()
+        ]
 
         if len(list_guid) == 0:
-            return action_result.set_status(phantom.APP_ERROR, "File list (" + file_list_name + ") not found"), None
+            return action_result.set_status(
+                phantom.APP_ERROR, "File list (" + file_list_name + ") not found"
+            ), None
 
         return phantom.APP_SUCCESS, list_guid[0]
 
@@ -694,9 +800,14 @@ class FireAMPConnector(BaseConnector):
 
         if not param.get(AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
-                return action_result.set_status(phantom.APP_ERROR, "Either type and name, or GUID are required for retrieving a file list")
+                return action_result.set_status(
+                    phantom.APP_ERROR,
+                    "Either type and name, or GUID are required for retrieving a file list",
+                )
 
-            ret_val, list_guid = self._get_list_guid_by_name(param.get("type"), param.get("name"), action_result)
+            ret_val, list_guid = self._get_list_guid_by_name(
+                param.get("type"), param.get("name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
 
@@ -705,7 +816,9 @@ class FireAMPConnector(BaseConnector):
                 list_guid = param.get(AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
-                return action_result.set_status(phantom.APP_ERROR, "Parameter file_list_guid failed validation")
+                return action_result.set_status(
+                    phantom.APP_ERROR, "Parameter file_list_guid failed validation"
+                )
 
         endpoint = f"/v1/file_lists/{list_guid}/files/{param[AMP_JSON_HASH]}"
 
@@ -726,9 +839,14 @@ class FireAMPConnector(BaseConnector):
         list_guid = None
         if not param.get(AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
-                return action_result.set_status(phantom.APP_ERROR, "Either type and name, or GUID are required for retrieving a file list")
+                return action_result.set_status(
+                    phantom.APP_ERROR,
+                    "Either type and name, or GUID are required for retrieving a file list",
+                )
 
-            ret_val, list_guid = self._get_list_guid_by_name(param.get("type"), param.get("name"), action_result)
+            ret_val, list_guid = self._get_list_guid_by_name(
+                param.get("type"), param.get("name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
         else:
@@ -736,7 +854,9 @@ class FireAMPConnector(BaseConnector):
                 list_guid = param.get(AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
-                return action_result.set_status(phantom.APP_ERROR, "Parameter file_list_guid failed validation")
+                return action_result.set_status(
+                    phantom.APP_ERROR, "Parameter file_list_guid failed validation"
+                )
 
         endpoint = f"/v1/file_lists/{list_guid}/files/{param[AMP_JSON_HASH]}"
 
@@ -760,9 +880,14 @@ class FireAMPConnector(BaseConnector):
 
         if not param.get(AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
-                return action_result.set_status(phantom.APP_ERROR, "Either type and name, or GUID are required for retrieving a file list")
+                return action_result.set_status(
+                    phantom.APP_ERROR,
+                    "Either type and name, or GUID are required for retrieving a file list",
+                )
 
-            ret_val, list_guid = self._get_list_guid_by_name(param.get("type"), param.get("name"), action_result)
+            ret_val, list_guid = self._get_list_guid_by_name(
+                param.get("type"), param.get("name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
         else:
@@ -770,7 +895,9 @@ class FireAMPConnector(BaseConnector):
                 list_guid = param.get(AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
-                return action_result.set_status(phantom.APP_ERROR, "Parameter file_list_guid failed validation")
+                return action_result.set_status(
+                    phantom.APP_ERROR, "Parameter file_list_guid failed validation"
+                )
 
         endpoint = f"/v1/file_lists/{list_guid}/files"
 
@@ -806,13 +933,16 @@ class FireAMPConnector(BaseConnector):
         if param.get("days_back"):
             if days_back < 0:
                 return action_result.set_status(
-                    phantom.APP_ERROR, "Please provide a valid non-negative integer value in the ‘days_back’ parameter"
+                    phantom.APP_ERROR,
+                    "Please provide a valid non-negative integer value in the ‘days_back’ parameter",
                 )
 
         endpoint = f"/v1/computers/{connector_guid}/trajectory"
 
         self.save_progress("making rest request to get device trajectory")
-        ret_val, resp_json = self._make_paginated_rest_call(endpoint, params=query_params, nested_key="events")
+        ret_val, resp_json = self._make_paginated_rest_call(
+            endpoint, params=query_params, nested_key="events"
+        )
         if phantom.is_fail(ret_val) or resp_json == AMP_ENDPOINT_NOT_FOUND:
             return action_result.set_status(ret_val, resp_json)
 
@@ -873,9 +1003,14 @@ class FireAMPConnector(BaseConnector):
 
         if not param.get(AMP_JSON_LIST_GUID):
             if not (param.get("type") and param.get("name")):
-                return action_result.set_status(phantom.APP_ERROR, "Either type and name, or GUID are required for retrieving a file list")
+                return action_result.set_status(
+                    phantom.APP_ERROR,
+                    "Either type and name, or GUID are required for retrieving a file list",
+                )
 
-            ret_val, list_guid = self._get_list_guid_by_name(param.get("type"), param.get("name"), action_result)
+            ret_val, list_guid = self._get_list_guid_by_name(
+                param.get("type"), param.get("name"), action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
 
@@ -884,7 +1019,9 @@ class FireAMPConnector(BaseConnector):
                 list_guid = param.get(AMP_JSON_LIST_GUID)
                 UUID(list_guid, version=4)
             except ValueError:
-                return action_result.set_status(phantom.APP_ERROR, "Parameter file_list_guid failed validation")
+                return action_result.set_status(
+                    phantom.APP_ERROR, "Parameter file_list_guid failed validation"
+                )
 
         endpoint = f"/v1/file_lists/{list_guid}/files/{param[AMP_JSON_HASH]}"
 
