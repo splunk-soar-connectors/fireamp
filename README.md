@@ -1,7 +1,7 @@
 # FireAMP
 
 Publisher: Splunk <br>
-Connector Version: 2.1.17 <br>
+Connector Version: 2.1.18 <br>
 Product Vendor: Cisco Systems <br>
 Product Name: FireAMP <br>
 Minimum Product Version: 7.0.0
