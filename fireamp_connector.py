@@ -933,12 +933,11 @@ class FireAMPConnector(BaseConnector):
             query_params["q"] = param.get("filter")
         days_back = param.get("days_back")
 
-        if param.get("days_back"):
-            if days_back < 0:
-                return action_result.set_status(
-                    phantom.APP_ERROR,
-                    "Please provide a valid non-negative integer value in the ‘days_back’ parameter",
-                )
+        if param.get("days_back") and days_back < 0:
+            return action_result.set_status(
+                phantom.APP_ERROR,
+                "Please provide a valid non-negative integer value in the ‘days_back’ parameter",
+            )
 
         endpoint = f"/v1/computers/{connector_guid}/trajectory"
 
