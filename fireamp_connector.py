@@ -1,4 +1,4 @@
-# File: fireamp_connector.py
+# This source file is fireamp_connector.py.
 #
 # Copyright (c) 2016-2026 Splunk Inc.
 #
@@ -205,7 +205,6 @@ class FireAMPConnector(BaseConnector):
                 "Test Connectivity Failed. Please provide valid configuration parameters"
             )
 
-            # return error
             return phantom.APP_ERROR
 
         # Set the status of the connector result
